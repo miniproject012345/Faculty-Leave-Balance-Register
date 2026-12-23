@@ -4,18 +4,43 @@ const User = require('../models/User');
 const LeaveBalance = require('../models/LeaveBalance');
 const { LeavePolicy } = require('../models/LeavePolicy');
 const { isValidDate } = require('../services/leaveBalance.service');
+const { sendFacultyCredentialsEmail } = require('../services/email.service');
 
 /**
  * Generate a cryptographically secure random temporary password
+ * Guaranteed to satisfy password validation rules:
+ * - Minimum 8 characters
+ * - At least one uppercase letter
+ * - At least one lowercase letter
+ * - At least one number
+ * - At least one special character
  */
 const generateSecureTemporaryPassword = (length = 12) => {
-  const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*';
-  const bytes = crypto.randomBytes(length);
-  let password = 'FLR-';
-  for (let i = 0; i < length; i++) {
-    password += charset[bytes[i] % charset.length];
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const special = '!@#$%&*';
+  const allChars = upper + lower + digits + special;
+
+  const targetLength = Math.max(8, length);
+  const chars = [
+    upper[crypto.randomInt(upper.length)],
+    lower[crypto.randomInt(lower.length)],
+    digits[crypto.randomInt(digits.length)],
+    special[crypto.randomInt(special.length)],
+  ];
+
+  for (let i = chars.length; i < targetLength; i++) {
+    chars.push(allChars[crypto.randomInt(allChars.length)]);
   }
-  return password;
+
+  // Fisher-Yates shuffle using cryptographically secure randomInt
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+
+  return `FLR-${chars.join('')}`;
 };
 
 /**
@@ -181,10 +206,23 @@ const createUser = async (req, res) => {
       }
     }
 
+    // Automatically email temporary password to the registered email address
+    // NEVER log or expose temporaryPassword in API response
+    const emailResult = await sendFacultyCredentialsEmail({
+      toEmail: user.email,
+      facultyName: user.name,
+      temporaryPassword,
+    });
+
+    const emailSent = Boolean(emailResult && emailResult.success);
+
     return res.status(201).json({
       success: true,
-      message: `Account for ${user.name} created successfully.`,
-      temporaryPassword,
+      emailSent,
+      ...(emailSent ? {} : { emailError: emailResult?.message || 'Unable to deliver credentials email.' }),
+      message: emailSent
+        ? `Account for ${user.name} created successfully. Login credentials have been emailed to ${user.email}.`
+        : `Account for ${user.name} was created, but the credentials email could not be sent to ${user.email}.`,
       user: {
         id: user._id,
         name: user.name,

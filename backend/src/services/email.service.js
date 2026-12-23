@@ -242,6 +242,128 @@ Faculty Leave Balance Register`,
 };
 
 /**
+ * Dispatches login credentials with a temporary password to a newly registered faculty member
+ * @param {Object} options
+ * @param {string} options.toEmail - Recipient registered email address
+ * @param {string} options.facultyName - Full name of the faculty member
+ * @param {string} options.temporaryPassword - Generated plain text temporary password (NEVER logged)
+ * @returns {Promise<{ success: boolean, messageId?: string, accepted?: string[], rejected?: string[], response?: string, error?: string, message?: string }>}
+ */
+const sendFacultyCredentialsEmail = async ({
+  toEmail,
+  facultyName,
+  temporaryPassword,
+}) => {
+  if (!isEmailConfigured()) {
+    console.warn('⚠️ [Email Service Warning] EMAIL_USER or EMAIL_PASS is missing in backend/.env.');
+    return {
+      success: false,
+      error: 'EMAIL_CONFIG_MISSING',
+      message: 'Email delivery is currently not configured on this server. Please check EMAIL_USER and EMAIL_PASS in backend/.env.',
+    };
+  }
+
+  const transporter = createTransporter();
+
+  const mailOptions = {
+    from: `"Faculty Leave Register" <${process.env.EMAIL_USER}>`,
+    to: toEmail,
+    replyTo: process.env.EMAIL_USER,
+    subject: 'Faculty Account Created – Login Credentials',
+    priority: 'high',
+    headers: {
+      'X-Priority': '1',
+      'X-MSMail-Priority': 'High',
+      'Importance': 'high',
+      'X-Mailer': 'Faculty Leave Management System',
+    },
+    text: `Dear ${facultyName},
+
+Your account on the Faculty Leave Balance Register portal has been created by the Principal.
+
+Here are your login credentials:
+- Registered Email: ${toEmail}
+- Temporary Password: ${temporaryPassword}
+
+IMPORTANT:
+- Please log in and change your temporary password as soon as possible.
+- You will be required to set a new permanent password during your first login.
+- Do not share your login credentials with anyone.
+
+Sincerely,
+Office of the Principal & Academic Administration
+Faculty Leave Balance Register`,
+    html: `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+        <div style="background-color: #142B4A; padding: 24px; text-align: center;">
+          <h1 style="color: #ffffff; margin: 0; font-size: 20px; font-weight: 700;">Faculty Leave Balance Register</h1>
+          <p style="color: #94a3b8; margin: 4px 0 0 0; font-size: 13px;">Academic Administration Portal</p>
+        </div>
+        <div style="padding: 32px 28px; color: #1e293b; line-height: 1.6;">
+          <p style="margin-top: 0; font-size: 15px;">Dear <strong>${facultyName}</strong>,</p>
+          <p style="font-size: 14px; color: #475569;">
+            Your institutional account on the <strong>Faculty Leave Balance Register</strong> portal has been created by the Principal. You can sign in using the credentials below:
+          </p>
+          <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 18px 20px; margin: 24px 0;">
+            <p style="margin: 0 0 10px 0; font-size: 13px; color: #475569;">
+              <strong style="color: #142B4A;">Registered Email:</strong> ${toEmail}
+            </p>
+            <p style="margin: 0; font-size: 13px; color: #475569;">
+              <strong style="color: #142B4A;">Temporary Password:</strong>
+              <span style="font-family: monospace; font-size: 15px; font-weight: 700; color: #142B4A; background-color: #e2e8f0; padding: 2px 8px; border-radius: 4px;">${temporaryPassword}</span>
+            </p>
+          </div>
+          <div style="background-color: #fef3c7; border-left: 4px solid #f59e0b; padding: 12px 16px; border-radius: 4px; margin: 20px 0; font-size: 13px; color: #92400e;">
+            <strong>Action Required:</strong> Please log in and change your temporary password as soon as possible. You will be required to set a new permanent password on your first login.
+          </div>
+          <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">
+            For your security, do not share your login credentials with anyone.
+          </p>
+        </div>
+        <div style="background-color: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0;">
+          © ${new Date().getFullYear()} College Administration & Faculty Affairs. All rights reserved.
+        </div>
+      </div>
+    `,
+  };
+
+  try {
+    const info = await transporter.sendMail(mailOptions);
+    const wasAccepted = Array.isArray(info.accepted) && info.accepted.some(
+      (addr) => addr.toLowerCase() === toEmail.toLowerCase()
+    );
+
+    if (!wasAccepted) {
+      console.error(`\n❌ [SMTP Recipient Rejected] Credentials email to ${toEmail} was not accepted by SMTP.`);
+      return {
+        success: false,
+        error: 'RECIPIENT_NOT_ACCEPTED',
+        message: `SMTP server did not accept recipient address: ${toEmail}`,
+        accepted: info.accepted,
+        rejected: info.rejected,
+        response: info.response,
+      };
+    }
+
+    console.log(`\n📧 [Email Sent] Account credentials delivered to: ${toEmail} | Message ID: ${info.messageId}`);
+    return {
+      success: true,
+      messageId: info.messageId,
+      accepted: info.accepted,
+      rejected: info.rejected,
+      response: info.response,
+    };
+  } catch (error) {
+    console.error(`\n❌ [SMTP Delivery Error] Failed to send credentials email to ${toEmail}:`, error.message);
+    return {
+      success: false,
+      error: 'SMTP_DELIVERY_FAILED',
+      message: `Failed to deliver credentials email: ${error.message}`,
+    };
+  }
+};
+
+/**
  * Verifies SMTP connection to Gmail without sending an email
  */
 const verifyEmailConfig = async () => {
@@ -263,4 +385,5 @@ module.exports = {
   verifyEmailConfig,
   sendPasswordResetOtp,
   sendAbsenceReminderEmail,
+  sendFacultyCredentialsEmail,
 };

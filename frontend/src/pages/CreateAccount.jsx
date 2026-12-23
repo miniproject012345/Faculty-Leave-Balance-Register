@@ -11,7 +11,6 @@ import {
   ArrowLeft, 
   Key, 
   CheckCircle2, 
-  Copy, 
   AlertCircle,
   Phone,
   Calendar
@@ -39,7 +38,6 @@ export default function CreateAccount() {
   const [serverError, setServerError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdModal, setCreatedModal] = useState(null);
-  const [copied, setCopied] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -116,7 +114,8 @@ export default function CreateAccount() {
           mobileNumber: res.user.mobileNumber,
           joiningDate: res.user.joiningDate,
           role: res.user.role,
-          tempPassword: res.temporaryPassword,
+          emailSent: Boolean(res.emailSent),
+          emailError: res.emailError || '',
         });
       } else {
         setServerError(res.message || 'Failed to create faculty account.');
@@ -125,14 +124,6 @@ export default function CreateAccount() {
       setServerError('A network error occurred while communicating with the server.');
     } finally {
       setIsSubmitting(false);
-    }
-  };
-
-  const copyToClipboard = () => {
-    if (createdModal?.tempPassword) {
-      navigator.clipboard.writeText(createdModal.tempPassword);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
     }
   };
 
@@ -436,7 +427,7 @@ export default function CreateAccount() {
         <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 flex items-start gap-2">
           <Key className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
           <p>
-            The backend will generate a cryptographically secure temporary password and hash it before saving. 
+            The backend will generate a secure temporary password, hash it before saving, and automatically email the login credentials to the registered email address.
             The new faculty member must change their password during their first login.
           </p>
         </div>
@@ -474,23 +465,39 @@ export default function CreateAccount() {
         </Link>
       </div>
 
-      {/* Success Confirmation Modal */}
+      {/* Confirmation Modal */}
       {createdModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-3 text-emerald-600 mb-4">
-              <div className="p-2.5 bg-emerald-50 rounded-xl">
-                <CheckCircle2 className="w-6 h-6" />
+            {createdModal.emailSent ? (
+              <div className="flex items-center gap-3 text-emerald-600 mb-4">
+                <div className="p-2.5 bg-emerald-50 rounded-xl">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-800">
+                    Account Created & Credentials Emailed
+                  </h3>
+                  <span className="text-xs text-emerald-700 font-medium">
+                    Official Account Provisioned
+                  </span>
+                </div>
               </div>
-              <div>
-                <h3 className="text-lg font-bold text-slate-800">
-                  Account Created in MongoDB
-                </h3>
-                <span className="text-xs text-emerald-700 font-medium">
-                  Official Account Provisioned
-                </span>
+            ) : (
+              <div className="flex items-center gap-3 text-amber-600 mb-4">
+                <div className="p-2.5 bg-amber-50 rounded-xl">
+                  <ShieldAlert className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-800">
+                    Account Created – Email Delivery Failed
+                  </h3>
+                  <span className="text-xs text-amber-700 font-medium">
+                    Manual Follow-Up Required
+                  </span>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="space-y-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200 text-slate-700 mb-4">
               <div className="flex justify-between py-1 border-b border-slate-200/60">
@@ -523,31 +530,28 @@ export default function CreateAccount() {
                   {createdModal.joiningDate ? new Date(createdModal.joiningDate).toLocaleDateString('en-IN') : 'N/A'}
                 </span>
               </div>
-              <div className="flex justify-between py-1 border-b border-slate-200/60">
+              <div className="flex justify-between py-1">
                 <span className="text-slate-400">Role Assigned:</span>
                 <span className="font-bold text-primary">{createdModal.role}</span>
               </div>
-
-              {/* Temporary Password Box */}
-              <div className="pt-2">
-                <span className="text-slate-500 font-medium block mb-1">
-                  Generated Temporary Password (Share with user securely):
-                </span>
-                <div className="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-secondary/30">
-                  <code className="text-sm font-mono font-bold text-primary tracking-wider">
-                    {createdModal.tempPassword}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={copyToClipboard}
-                    className="flex items-center gap-1 text-[11px] text-secondary hover:text-primary font-medium px-2 py-1 rounded bg-slate-50 hover:bg-slate-100 transition-colors cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    {copied ? 'Copied!' : 'Copy'}
-                  </button>
-                </div>
-              </div>
             </div>
+
+            {createdModal.emailSent ? (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800 mb-4 flex items-start gap-2">
+                <Mail className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <p>
+                  Login credentials and a temporary password have been sent to <strong>{createdModal.email}</strong>. For security, the temporary password is not displayed here.
+                </p>
+              </div>
+            ) : (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 mb-4 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p>
+                  The account for <strong>{createdModal.fullName}</strong> was created in the database, but the credentials email could not be sent to <strong>{createdModal.email}</strong>.
+                  {createdModal.emailError ? ` Reason: ${createdModal.emailError}` : ''}
+                </p>
+              </div>
+            )}
 
             <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-800 mb-6 flex items-start gap-2">
               <Key className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
