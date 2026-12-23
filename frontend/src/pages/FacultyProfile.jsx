@@ -18,7 +18,13 @@ export default function FacultyProfile() {
   const [balanceData, setBalanceData] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const isPrincipal = user?.role === 'PRINCIPAL';
+
   useEffect(() => {
+    if (isPrincipal) {
+      setLoading(false);
+      return;
+    }
     async function loadBalance() {
       setLoading(true);
       try {
@@ -33,7 +39,7 @@ export default function FacultyProfile() {
       }
     }
     loadBalance();
-  }, []);
+  }, [isPrincipal]);
 
   const balance = balanceData?.balance;
 
@@ -62,7 +68,7 @@ export default function FacultyProfile() {
         </div>
 
         {/* Profile and Leave Balance Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className={`grid grid-cols-1 ${isPrincipal ? '' : 'md:grid-cols-2'} gap-6`}>
           {/* PROFILE CARD */}
           <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-6 flex flex-col justify-between">
             <div>
@@ -106,7 +112,8 @@ export default function FacultyProfile() {
             </div>
           </div>
 
-          {/* LEAVE BALANCE CARD */}
+          {/* LEAVE BALANCE CARD (Hidden for Principal) */}
+          {!isPrincipal && (
           <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-6 flex flex-col justify-between">
             <div>
               <h2 className="text-base font-bold text-[#0f2b48] border-b border-gray-100 pb-3 mb-4">
@@ -171,6 +178,7 @@ export default function FacultyProfile() {
               Annual leave cycle: January 1 – December 31
             </div>
           </div>
+          )}
         </div>
       </div>
     </DashboardShell>

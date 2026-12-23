@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import DashboardShell from '../../layouts/DashboardShell';
+import { DEPARTMENTS } from '../../data/demoAccounts';
 import {
   getAllAbsencesApi,
   recordAbsenceApi,
@@ -334,11 +335,9 @@ export default function PrincipalAbsences() {
               className="bg-slate-50 border border-slate-300 rounded-lg px-3 py-1.5 text-slate-700 font-medium focus:ring-2 focus:ring-primary focus:outline-hidden"
             >
               <option value="">All Departments</option>
-              <option value="Computer Science">Computer Science</option>
-              <option value="Electronics">Electronics</option>
-              <option value="Mechanical">Mechanical</option>
-              <option value="Civil">Civil</option>
-              <option value="Mathematics">Mathematics</option>
+              {DEPARTMENTS.map((dept) => (
+                <option key={dept} value={dept}>{dept}</option>
+              ))}
             </select>
           </div>
 

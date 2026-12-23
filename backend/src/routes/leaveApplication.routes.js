@@ -2,6 +2,7 @@ const express = require('express');
 const { protect, authorize } = require('../middleware/auth');
 const {
   createApplicationHandler,
+  getAdjustmentFacultyHandler,
   getMyApplicationsHandler,
   getMyAdjustmentsHandler,
   getPendingHodApplicationsHandler,
@@ -19,6 +20,7 @@ const router = express.Router();
 router.use(protect);
 
 // Self-Service Endpoints (Faculty & HOD)
+router.get('/adjustment-faculty', authorize('FACULTY', 'HOD'), getAdjustmentFacultyHandler);
 router.post('/', authorize('FACULTY', 'HOD'), createApplicationHandler);
 router.get('/my', authorize('FACULTY', 'HOD'), getMyApplicationsHandler);
 router.get('/adjustments', authorize('FACULTY', 'HOD'), getMyAdjustmentsHandler);

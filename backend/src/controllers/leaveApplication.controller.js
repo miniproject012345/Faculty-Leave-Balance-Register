@@ -27,10 +27,14 @@ const createApplicationHandler = async (req, res, next) => {
       workAdjustments,
     });
 
+    // Dispatch grouped adjustment notification emails (non-blocking: failure never cancels application)
+    const adjustmentNotifications = await leaveApplicationService.notifyAdjustmentFaculty(application);
+
     res.status(201).json({
       success: true,
       message: 'Leave application submitted successfully',
       application,
+      adjustmentNotifications,
     });
   } catch (error) {
     next(error);
@@ -54,6 +58,22 @@ const getMyApplicationsHandler = async (req, res, next) => {
     res.status(200).json({
       success: true,
       ...result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Get active registered FACULTY and HOD users eligible for work adjustment dropdown.
+ * GET /api/leave-applications/adjustment-faculty
+ */
+const getAdjustmentFacultyHandler = async (req, res, next) => {
+  try {
+    const faculty = await leaveApplicationService.getAdjustmentFaculty(req.user._id);
+    res.status(200).json({
+      success: true,
+      faculty,
     });
   } catch (error) {
     next(error);
@@ -240,6 +260,7 @@ const getApplicationByIdHandler = async (req, res, next) => {
 
 module.exports = {
   createApplicationHandler,
+  getAdjustmentFacultyHandler,
   getMyApplicationsHandler,
   getMyAdjustmentsHandler,
   getPendingHodApplicationsHandler,

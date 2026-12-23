@@ -38,10 +38,7 @@ export default function ProtectedRoute({ children, allowedRoles }) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  // If user must change temporary password, force redirect to /change-password
-  if (user.mustChangePassword && location.pathname !== '/change-password') {
-    return <Navigate to="/change-password" replace />;
-  }
+  // Password change is optional; users may access their dashboard directly.
 
   // If user role is not permitted for this route, redirect to their designated dashboard
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {

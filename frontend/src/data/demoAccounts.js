@@ -7,20 +7,20 @@ export const DEMO_ACCOUNTS = [
   {
     role: 'Faculty',
     roleCode: 'FACULTY',
-    name: 'Dr. Bhushan Dhareppanavar',
-    email: 'bhushan@college.edu',
+    name: 'Prof. Ananya Rao',
+    email: 'ananya@gmail.com',
     password: 'Password@123',
     department: 'Computer Science & Engineering',
-    designation: 'Assistant Professor',
-    employeeId: '9045034',
+    designation: 'Professor',
+    employeeId: '9045011',
     mustChangePassword: false,
     description: 'Faculty member for self-service leave applications',
   },
   {
     role: 'Head of Department',
     roleCode: 'HOD',
-    name: 'Prof. Rajesh Sharma',
-    email: 'hod.cse@college.edu',
+    name: 'Dr. Rajesh Sharma',
+    email: 'rajesh@gmail.com',
     password: 'Password@123',
     department: 'Computer Science & Engineering',
     designation: 'Professor & HOD',
@@ -60,18 +60,15 @@ export const DEPARTMENTS = [
   'Mechanical Engineering',
   'Civil Engineering',
   'Electrical & Electronics Engineering',
-  'Basic Sciences & Humanities',
+  'Bachelor of Computer Applications',
+  'Master of Computer Applications',
   'Business Administration',
 ];
 
 export const DESIGNATIONS = [
-  'Professor',
-  'Associate Professor',
   'Assistant Professor',
-  'Senior Lecturer',
-  'Lecturer',
-  'Head of Department',
-  'Principal',
+  'Associate Professor',
+  'Professor',
 ];
 
 export const ROLES = [

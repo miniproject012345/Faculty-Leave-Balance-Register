@@ -15,32 +15,26 @@ const { sendFacultyCredentialsEmail } = require('../services/email.service');
  * - At least one number
  * - At least one special character
  */
-const generateSecureTemporaryPassword = (length = 12) => {
-  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const lower = 'abcdefghijkmnopqrstuvwxyz';
-  const digits = '23456789';
-  const special = '!@#$%&*';
-  const allChars = upper + lower + digits + special;
+const generateSecureTemporaryPassword = (length = 8) => {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // Excludes I, O
+  const lower = 'abcdefghjkmnpqrstuvwxyz';  // Excludes i, l, o
+  const digits = '23456789';                // Excludes 0, 1
+  const letters = upper + lower;
 
   const targetLength = Math.max(8, length);
-  const chars = [
-    upper[crypto.randomInt(upper.length)],
-    lower[crypto.randomInt(lower.length)],
-    digits[crypto.randomInt(digits.length)],
-    special[crypto.randomInt(special.length)],
-  ];
+  const chars = [];
 
-  for (let i = chars.length; i < targetLength; i++) {
-    chars.push(allChars[crypto.randomInt(allChars.length)]);
+  // Easy-to-read pattern: start with uppercase, then alternating readable letters, end with digits
+  chars.push(upper[crypto.randomInt(upper.length)]);
+  const letterCount = Math.max(3, targetLength - 4);
+  for (let i = 1; i < letterCount; i++) {
+    chars.push(lower[crypto.randomInt(lower.length)]);
+  }
+  while (chars.length < targetLength) {
+    chars.push(digits[crypto.randomInt(digits.length)]);
   }
 
-  // Fisher-Yates shuffle using cryptographically secure randomInt
-  for (let i = chars.length - 1; i > 0; i--) {
-    const j = crypto.randomInt(i + 1);
-    [chars[i], chars[j]] = [chars[j], chars[i]];
-  }
-
-  return `FLR-${chars.join('')}`;
+  return chars.join('');
 };
 
 /**
@@ -103,6 +97,15 @@ const createUser = async (req, res) => {
       });
     }
 
+    // Verify designation validity matching frontend options
+    const allowedDesignations = ['Assistant Professor', 'Associate Professor', 'Professor'];
+    if (selectedRole === 'FACULTY' && !allowedDesignations.includes(designation.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid designation selected. Allowed designations: ${allowedDesignations.join(', ')}`,
+      });
+    }
+
     // Check for duplicate employeeId / staffId
     const existingEmpId = await User.findOne({ employeeId: cleanEmployeeId });
     if (existingEmpId) {
@@ -142,67 +145,47 @@ const createUser = async (req, res) => {
       mobileNumber: mobileNumber.trim(),
       joiningDate: parsedJoiningDate,
       isActive: isActive !== false,
-      mustChangePassword: true,
+      mustChangePassword: false,
       tokenVersion: 0,
     });
 
     await user.save();
 
-    // Automatically initialize leave balance ONLY for FACULTY role if policy exists
-    // (HOD and Principal do NOT receive faculty leave balances)
+    // Automatically initialize ACTIVE leave balance for FACULTY role using active policy
     if (selectedRole === 'FACULTY') {
       const currentYear = new Date().getFullYear();
       const activePolicy = await LeavePolicy.findOne({ year: currentYear });
 
-      if (activePolicy && activePolicy.policyEstablishedAt && !Number.isNaN(new Date(activePolicy.policyEstablishedAt).getTime())) {
-        const cutoffDate = new Date(activePolicy.policyEstablishedAt);
-        const isMidYearJoiner = parsedJoiningDate > cutoffDate;
+      if (activePolicy) {
+        const entitlement =
+          activePolicy.currentAnnualEntitlement ?? activePolicy.baseAnnualEntitlement;
 
-        if (isMidYearJoiner) {
-          // Mid-year joiner pending confirmation
-          await LeaveBalance.findOneAndUpdate(
-            { user: user._id, year: currentYear },
-            {
-              $setOnInsert: {
-                user: user._id,
-                year: currentYear,
-                annualEntitlement: 0,
-                approvedLeaveUsed: 0,
-                remainingBalance: 0,
-                lopDays: 0,
-                status: 'PENDING_POLICY_CONFIRMATION',
-                ledger: [],
-              },
-            },
-            { upsert: true, new: true }
-          );
-        } else {
-          // Joined on or before cutoff date: baseline entitlement
-          const initialEntry = {
-            category: 'COMMON_PAID_POOL',
-            days: activePolicy.baseAnnualEntitlement,
-            action: 'INITIAL_ENTITLEMENT',
-            remarks: `Initial common annual paid entitlement for calendar year ${currentYear}`,
-            recordedAt: new Date(),
-          };
+        const initialEntry = {
+          category: 'COMMON_PAID_POOL',
+          days: entitlement,
+          action: 'INITIAL_ENTITLEMENT',
+          referenceId: `INIT-${currentYear}-${user.employeeId}`,
+          approvedBy: req.user?._id || null,
+          remarks: `Initial common annual paid entitlement for calendar year ${currentYear}`,
+          recordedAt: new Date(),
+        };
 
-          await LeaveBalance.findOneAndUpdate(
-            { user: user._id, year: currentYear },
-            {
-              $setOnInsert: {
-                user: user._id,
-                year: currentYear,
-                annualEntitlement: activePolicy.baseAnnualEntitlement,
-                approvedLeaveUsed: 0,
-                remainingBalance: activePolicy.baseAnnualEntitlement,
-                lopDays: 0,
-                status: 'ACTIVE',
-                ledger: [initialEntry],
-              },
+        await LeaveBalance.findOneAndUpdate(
+          { user: user._id, year: currentYear },
+          {
+            $setOnInsert: {
+              user: user._id,
+              year: currentYear,
+              annualEntitlement: entitlement,
+              approvedLeaveUsed: 0,
+              remainingBalance: entitlement,
+              lopDays: 0,
+              status: 'ACTIVE',
+              ledger: [initialEntry],
             },
-            { upsert: true, new: true }
-          );
-        }
+          },
+          { upsert: true, new: true }
+        );
       }
     }
 
@@ -256,18 +239,24 @@ const createUser = async (req, res) => {
 const getUsers = async (req, res) => {
   try {
     const { role, department: userDept } = req.user;
-    const { search, department, status, page = 1, limit = 50 } = req.query;
-
-    // Strictly restrict directory queries to role FACULTY
-    // HOD and Principal accounts must not appear in the Faculty Directory
-    const query = { role: 'FACULTY' };
+    const { search, department, status, role: roleQuery, page = 1, limit = 50 } = req.query;
 
     // RBAC Scoping:
+    let roleFilter;
+    const query = {};
     if (role === 'HOD') {
-      // HOD locked strictly to their department
+      // HOD locked strictly to FACULTY in their own department
+      roleFilter = 'FACULTY';
+      query.role = roleFilter;
       query.department = userDept;
     } else if (role === 'PRINCIPAL') {
-      // Principal sees all, optional department filter
+      // Principal sees both FACULTY and HOD accounts by default (optional ?role=FACULTY|HOD filter)
+      if (roleQuery && ['FACULTY', 'HOD'].includes(roleQuery.toUpperCase())) {
+        roleFilter = roleQuery.toUpperCase();
+      } else {
+        roleFilter = { $in: ['FACULTY', 'HOD'] };
+      }
+      query.role = roleFilter;
       if (department && department !== 'ALL') {
         query.department = department;
       }
@@ -288,7 +277,7 @@ const getUsers = async (req, res) => {
     if (search && search.trim()) {
       const term = search.trim();
       query.$and = [
-        { role: 'FACULTY' },
+        { role: roleFilter },
         {
           $or: [
             { name: { $regex: term, $options: 'i' } },

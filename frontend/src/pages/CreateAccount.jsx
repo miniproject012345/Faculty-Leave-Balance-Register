@@ -27,7 +27,7 @@ export default function CreateAccount() {
     employeeId: '',
     email: '',
     department: DEPARTMENTS[0],
-    designation: DESIGNATIONS[2], // Assistant Professor
+    designation: DESIGNATIONS[0], // Assistant Professor
     mobileNumber: '',
     joiningDate: new Date().toISOString().split('T')[0],
     role: 'FACULTY',
@@ -132,20 +132,6 @@ export default function CreateAccount() {
       title="Register Faculty Account"
       subtitle="Administrative portal for provisioning official faculty and staff accounts."
     >
-      {/* Strict Administrative Notice */}
-      <div className="mb-6 p-4 rounded-xl bg-amber-50/70 border border-amber-200/90 flex items-start gap-3">
-        <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-        <div className="text-xs text-amber-800 space-y-1">
-          <p className="font-semibold text-amber-900">
-            Authorized Principal Action
-          </p>
-          <p>
-            Public faculty self-registration is strictly disallowed. Accounts must be registered 
-            by an authenticated Principal. A secure temporary password will be generated and saved in MongoDB.
-          </p>
-        </div>
-      </div>
-
       {/* Server Error Alert */}
       {serverError && (
         <div className="mb-6 p-3.5 rounded-xl border text-xs flex items-start gap-2.5 bg-rose-50 border-rose-200 text-rose-800 animate-in fade-in duration-150">
@@ -423,15 +409,6 @@ export default function CreateAccount() {
           </div>
         </div>
 
-        {/* Security Notice on Temporary Passwords */}
-        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 flex items-start gap-2">
-          <Key className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
-          <p>
-            The backend will generate a secure temporary password, hash it before saving, and automatically email the login credentials to the registered email address.
-            The new faculty member must change their password during their first login.
-          </p>
-        </div>
-
         {/* Submit Button */}
         <div className="pt-2">
           <button
@@ -552,14 +529,6 @@ export default function CreateAccount() {
                 </p>
               </div>
             )}
-
-            <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-800 mb-6 flex items-start gap-2">
-              <Key className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-              <p>
-                <strong>Security Policy (FR-13):</strong> This user will be automatically prompted 
-                to configure a new permanent password immediately upon first login.
-              </p>
-            </div>
 
             <div className="flex gap-3">
               <button

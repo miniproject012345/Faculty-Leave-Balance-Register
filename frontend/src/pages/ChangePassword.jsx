@@ -100,23 +100,9 @@ export default function ChangePassword() {
 
   return (
     <AuthLayout
-      title="Change Temporary Password"
-      subtitle="First-time login credential setup required by institutional security policy."
+      title="Change Password"
+      subtitle="Update your account password anytime you wish."
     >
-      {/* First-login Security Notice Banner */}
-      <div className="mb-6 p-4 rounded-xl bg-amber-50/70 border border-amber-200/90 flex items-start gap-3">
-        <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-        <div className="text-xs text-amber-900 space-y-1">
-          <p className="font-semibold">
-            First Login Requirement (FR-13)
-          </p>
-          <p className="text-amber-800">
-            You are logging in with a temporary password issued by the Principal. 
-            You must establish a secure permanent password before portal access can be granted.
-          </p>
-        </div>
-      </div>
-
       {/* Server Error Alert */}
       {serverError && (
         <div className="mb-6 p-3.5 rounded-xl border text-xs flex items-start gap-2.5 bg-rose-50 border-rose-200 text-rose-800 animate-in fade-in duration-150">

@@ -117,7 +117,7 @@ const login = async (req, res) => {
       success: true,
       message: 'Authentication successful.',
       user: user.toJSON(),
-      mustChangePassword: user.mustChangePassword,
+      mustChangePassword: false,
     });
   } catch (error) {
     console.error('[Login Controller Error]', error.message);

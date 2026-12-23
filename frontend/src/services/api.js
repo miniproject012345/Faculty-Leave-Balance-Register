@@ -243,6 +243,11 @@ export const resolvePendingBalanceApi = async (balanceId, resolutionData = {}) =
  * Leave Application & Workflow APIs
  */
 
+// Get active registered FACULTY and HOD colleagues eligible for work adjustments
+export const getAdjustmentFacultyApi = async () => {
+  return request('/leave-applications/adjustment-faculty', { method: 'GET' });
+};
+
 // Submit a new leave application (Faculty)
 export const createLeaveApplicationApi = async (applicationData) => {
   return request('/leave-applications', {

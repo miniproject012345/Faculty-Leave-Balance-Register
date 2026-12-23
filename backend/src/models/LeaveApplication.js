@@ -17,6 +17,11 @@ const workAdjustmentSchema = new mongoose.Schema(
       required: [true, 'Colleague faculty name or ID is mandatory'],
       trim: true,
     },
+    adjustedWithUser: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
   },
   { _id: false }
 );

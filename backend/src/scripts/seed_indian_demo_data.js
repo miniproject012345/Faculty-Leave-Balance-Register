@@ -47,7 +47,8 @@ const DEPARTMENTS = [
   'Mechanical Engineering',
   'Civil Engineering',
   'Electrical & Electronics Engineering',
-  'Basic Sciences & Humanities',
+  'Bachelor of Computer Applications',
+  'Master of Computer Applications',
   'Business Administration',
 ];
 

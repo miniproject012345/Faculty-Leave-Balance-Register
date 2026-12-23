@@ -491,12 +491,12 @@ export default function HodPendingApprovals() {
                     type="submit"
                     disabled={reviewLoading}
                     className={`px-4 py-2 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors ${
-                      decision === 'RECOMMENDED'
+                      decision === 'APPROVED'
                         ? 'bg-[#0d9488] hover:bg-[#0f766e]'
                         : 'bg-[#dc2626] hover:bg-[#b91c1c]'
                     }`}
                   >
-                    {reviewLoading ? 'Submitting...' : decision === 'RECOMMENDED' ? 'Submit Recommendation' : 'Reject Request'}
+                    {reviewLoading ? 'Submitting...' : decision === 'APPROVED' ? 'Approve & Forward' : 'Reject Request'}
                   </button>
                 </div>
               </form>

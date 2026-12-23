@@ -363,13 +363,13 @@ export default function LeavePolicyConfig() {
               <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-slate-600 space-y-2">
                 <div className="flex items-center gap-2 text-slate-800 font-semibold">
                   <ShieldCheck className="w-4 h-4 text-secondary" />
-                  Mandatory Policy Rules & Institutional Invariants
+                  Simple Leave Rules
                 </div>
                 <ul className="list-disc pl-5 space-y-1 text-[11px]">
-                  <li><strong>Calendar Year:</strong> Runs strictly January 1 to December 31.</li>
-                  <li><strong>No Carry-Forward:</strong> Unused paid days reset at year end without rolling over.</li>
-                  <li><strong>Shared Balance:</strong> Casual, Duty, Commuted, Earned, Compensatory all draw from this common balance.</li>
-                  <li><strong>Historical Preservation:</strong> Previous years remain locked and accessible for statutory audits.</li>
+                  <li><strong>Leave Year:</strong> Starts January 1 and ends December 31.</li>
+                  <li><strong>No Carry-Forward:</strong> Unused paid leave days do not move to the next year.</li>
+                  <li><strong>Shared Balance:</strong> Casual, Duty, Commuted, Earned, and Compensatory leaves all use the same paid leave pool.</li>
+                  <li><strong>Past Records Safe:</strong> Previous years are saved and cannot be changed.</li>
                 </ul>
               </div>
 
@@ -403,17 +403,8 @@ export default function LeavePolicyConfig() {
                       : 'bg-amber-50/50 border-amber-200/70 text-amber-900'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-1">
+                  <div className="mb-1">
                     <span className="font-bold text-slate-800">{c.name}</span>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        c.isPaid
-                          ? 'bg-blue-100 text-blue-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {c.isPaid ? 'Shared Paid Balance' : 'Unpaid (Loss of Pay)'}
-                    </span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed">
                     {c.description}

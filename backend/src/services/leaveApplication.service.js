@@ -4,8 +4,131 @@ const LeaveBalance = require('../models/LeaveBalance');
 const Counter = require('../models/Counter');
 const User = require('../models/User');
 const { deductPaidLeave, recordLop } = require('./leaveBalance.service');
+const emailService = require('./email.service');
 
-const VALID_CATEGORIES = ['CASUAL', 'DUTY', 'COMMUTED', 'EARNED', 'COMPENSATORY', 'LOP'];
+const VALID_CATEGORIES = ['CASUAL', 'DUTY', 'COMMUTED', 'EARNED', 'COMPENSATORY'];
+const ADJUSTMENT_ELIGIBLE_ROLES = ['FACULTY', 'HOD'];
+
+const formatEmailDate = (dateInput) => {
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return 'N/A';
+  return d.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
+/**
+ * Fetch active registered FACULTY and HOD users eligible for work adjustments,
+ * excluding the currently logged-in applicant.
+ */
+const getAdjustmentFaculty = async (currentUserId) => {
+  return User.find({
+    _id: { $ne: currentUserId },
+    isActive: true,
+    role: { $in: ADJUSTMENT_ELIGIBLE_ROLES },
+  })
+    .select('_id name employeeId department designation role')
+    .sort({ department: 1, name: 1 });
+};
+
+/**
+ * Sends one grouped adjustment notification email per unique assigned substitute.
+ * Failures never throw or roll back the leave application.
+ */
+const notifyAdjustmentFaculty = async (application) => {
+  const result = {
+    totalRecipients: 0,
+    sent: [],
+    failed: [],
+  };
+
+  if (!application || !Array.isArray(application.workAdjustments) || application.workAdjustments.length === 0) {
+    return result;
+  }
+
+  // Group adjustment rows by verified recipient user ObjectId (prevents duplicate emails)
+  const grouped = new Map();
+  for (const adj of application.workAdjustments) {
+    if (!adj.adjustedWithUser) continue;
+    const key = adj.adjustedWithUser.toString();
+    if (!grouped.has(key)) {
+      grouped.set(key, []);
+    }
+    grouped.get(key).push({
+      date: formatEmailDate(adj.date),
+      classDetails: adj.classDetails,
+    });
+  }
+
+  result.totalRecipients = grouped.size;
+  if (grouped.size === 0) return result;
+
+  const recipientIds = [...grouped.keys()];
+  const recipients = await User.find({ _id: { $in: recipientIds } }).select('_id name email');
+  const recipientMap = new Map(recipients.map((u) => [u._id.toString(), u]));
+
+  const formattedStart = formatEmailDate(application.startDate);
+  const formattedEnd = formatEmailDate(application.endDate);
+
+  for (const [userId, adjustments] of grouped.entries()) {
+    const recipient = recipientMap.get(userId);
+    if (!recipient || !recipient.email) {
+      result.failed.push({
+        userId,
+        name: recipient?.name || 'Unknown',
+        email: recipient?.email || null,
+        count: adjustments.length,
+        error: 'Recipient email address not found.',
+      });
+      continue;
+    }
+
+    try {
+      const emailRes = await emailService.sendAdjustmentNotificationEmail({
+        toEmail: recipient.email,
+        recipientName: recipient.name,
+        applicantName: application.applicantName,
+        applicantEmployeeId: application.applicantStaffId,
+        applicantDepartment: application.department,
+        applicationId: application.applicationId,
+        category: application.category,
+        startDate: formattedStart,
+        endDate: formattedEnd,
+        adjustments,
+      });
+
+      if (emailRes && emailRes.success) {
+        result.sent.push({
+          userId,
+          name: recipient.name,
+          email: recipient.email,
+          count: adjustments.length,
+        });
+      } else {
+        result.failed.push({
+          userId,
+          name: recipient.name,
+          email: recipient.email,
+          count: adjustments.length,
+          error: emailRes?.message || 'Unable to deliver email notification.',
+        });
+      }
+    } catch (err) {
+      result.failed.push({
+        userId,
+        name: recipient.name,
+        email: recipient.email,
+        count: adjustments.length,
+        error: err.message || 'Unexpected error while sending email notification.',
+      });
+    }
+  }
+
+  return result;
+};
 
 /**
  * Creates an Error instance tagged with an HTTP statusCode (default 400).
@@ -115,8 +238,15 @@ const createApplication = async ({
     throw createError('User account is deactivated. Cannot submit leave application', 400);
   }
 
-  // 2. Validate category
-  if (!category || !VALID_CATEGORIES.includes(category)) {
+  // 2. Validate category (LOP cannot be submitted manually)
+  const normalizedCategory = typeof category === 'string' ? category.trim().toUpperCase() : '';
+  if (normalizedCategory === 'LOP') {
+    throw createError(
+      'Loss of Pay (LOP) cannot be selected as a leave category. It is applied automatically only when your paid leave balance is exhausted.',
+      400
+    );
+  }
+  if (!normalizedCategory || !VALID_CATEGORIES.includes(normalizedCategory)) {
     throw createError(`Invalid leave category: '${category}'. Must be one of: ${VALID_CATEGORIES.join(', ')}.`, 400);
   }
 
@@ -148,11 +278,13 @@ const createApplication = async ({
     );
   }
 
-  // 6. Work adjustments validation (Exact Count Rule)
+  // 6. Work adjustments validation (Exact Count Rule + Registered Faculty Verification)
   const numClasses = typeof classesToAdjust === 'number' ? classesToAdjust : parseInt(classesToAdjust, 10) || 0;
   if (numClasses < 0) {
     throw createError('Classes to adjust cannot be negative', 400);
   }
+
+  const verifiedWorkAdjustments = [];
 
   if (numClasses === 0) {
     if (Array.isArray(workAdjustments) && workAdjustments.length > 0) {
@@ -166,6 +298,9 @@ const createApplication = async ({
       );
     }
 
+    // Batch-validate and resolve each substitute user from MongoDB
+    const userCache = new Map();
+
     for (let i = 0; i < workAdjustments.length; i++) {
       const adj = workAdjustments[i];
       if (!adj.date || Number.isNaN(new Date(adj.date).getTime())) {
@@ -174,9 +309,52 @@ const createApplication = async ({
       if (!adj.classDetails || typeof adj.classDetails !== 'string' || !adj.classDetails.trim()) {
         throw createError(`Work adjustment entry ${i + 1} is missing class details`, 400);
       }
-      if (!adj.adjustedWith || typeof adj.adjustedWith !== 'string' || !adj.adjustedWith.trim()) {
-        throw createError(`Work adjustment entry ${i + 1} is missing colleague faculty information`, 400);
+      if (!adj.adjustedWithUser || !mongoose.isValidObjectId(adj.adjustedWithUser)) {
+        throw createError(
+          `Work adjustment entry ${i + 1} must select a registered FACULTY or HOD member from the list.`,
+          400
+        );
       }
+
+      const targetId = adj.adjustedWithUser.toString();
+      if (targetId === applicant._id.toString()) {
+        throw createError(
+          `Work adjustment entry ${i + 1}: You cannot assign a work adjustment to yourself.`,
+          400
+        );
+      }
+
+      let targetUser = userCache.get(targetId);
+      if (!targetUser) {
+        targetUser = await User.findById(targetId).select('_id name employeeId role isActive department');
+        if (!targetUser) {
+          throw createError(
+            `Work adjustment entry ${i + 1}: Selected substitute faculty member is not registered in the system.`,
+            400
+          );
+        }
+        if (!targetUser.isActive) {
+          throw createError(
+            `Work adjustment entry ${i + 1}: Selected substitute (${targetUser.name}) is inactive and cannot be assigned.`,
+            400
+          );
+        }
+        if (!ADJUSTMENT_ELIGIBLE_ROLES.includes(targetUser.role)) {
+          throw createError(
+            `Work adjustment entry ${i + 1}: Selected substitute (${targetUser.name}) must have the FACULTY or HOD role.`,
+            400
+          );
+        }
+        userCache.set(targetId, targetUser);
+      }
+
+      // Always store the verified User ID and canonical DB name (never trust client-supplied text)
+      verifiedWorkAdjustments.push({
+        date: new Date(adj.date),
+        classDetails: adj.classDetails.trim(),
+        adjustedWith: targetUser.name,
+        adjustedWithUser: targetUser._id,
+      });
     }
   }
 
@@ -197,26 +375,9 @@ const createApplication = async ({
     throw createError(`Cannot apply for leave: balance status is ${balance.status}`, 400);
   }
 
-  // Automatic Loss of Pay (LOP) split logic
-  const availablePaid = Math.max(0, balance.remainingBalance);
-  let paidDays = 0;
-  let lopDays = 0;
-
-  if (category === 'LOP') {
-    paidDays = 0;
-    lopDays = days;
-  } else {
-    if (availablePaid >= days) {
-      paidDays = days;
-      lopDays = 0;
-    } else if (availablePaid === 0) {
-      paidDays = 0;
-      lopDays = days;
-    } else {
-      paidDays = availablePaid;
-      lopDays = days - availablePaid;
-    }
-  }
+  // ZERO paid deduction and ZERO LOP while pending (computed atomically on Principal approval)
+  const paidDays = 0;
+  const lopDays = 0;
 
   // HOD leave goes directly to Principal; Faculty goes to HOD first
   const isHod = applicant.role === 'HOD';
@@ -245,7 +406,7 @@ const createApplication = async ({
         lopDays,
         reason: reason.trim(),
         classesToAdjust: numClasses,
-        workAdjustments: numClasses > 0 ? workAdjustments : [],
+        workAdjustments: numClasses > 0 ? verifiedWorkAdjustments : [],
         status: initialStatus,
         balanceImpact: {
           impactType: 'NONE',
@@ -434,6 +595,12 @@ const principalReviewApplication = async (applicationId, { decision, remarks, pr
       if (appInSession.status !== 'PENDING_PRINCIPAL') {
         throw createError(`Cannot approve application in status '${appInSession.status}'`, 400);
       }
+      if (appInSession.balanceImpact?.isSettled) {
+        throw createError(
+          `Cannot approve application ${appInSession.applicationId}: balance impact is already settled.`,
+          409
+        );
+      }
 
       // 2. Fetch balance with session
       const balInSession = await LeaveBalance.findOne({
@@ -446,19 +613,12 @@ const principalReviewApplication = async (applicationId, { decision, remarks, pr
         throw createError(`Cannot approve leave: balance status is ${balInSession.status}`, 400);
       }
 
-      // Determine paid and LOP days
-      let paidToDeduct = appInSession.paidDays ?? (appInSession.category !== 'LOP' ? appInSession.days : 0);
-      let lopToRecord = appInSession.lopDays ?? (appInSession.category === 'LOP' ? appInSession.days : 0);
-
-      // If available balance changed between application and approval, dynamically split remaining into LOP
-      if (paidToDeduct > 0 && balInSession.remainingBalance < paidToDeduct) {
-        const availableNow = Math.max(0, balInSession.remainingBalance);
-        const shortfall = paidToDeduct - availableNow;
-        paidToDeduct = availableNow;
-        lopToRecord += shortfall;
-        appInSession.paidDays = paidToDeduct;
-        appInSession.lopDays = lopToRecord;
-      }
+      // Calculate paid and LOP split atomically from the live available balance at approval time
+      const availableNow = Math.max(0, balInSession.remainingBalance);
+      const paidToDeduct = Math.min(appInSession.days, availableNow);
+      const lopToRecord = appInSession.days - paidToDeduct;
+      appInSession.paidDays = paidToDeduct;
+      appInSession.lopDays = lopToRecord;
 
       let impactType = 'NONE';
       let txAction = null;
@@ -695,6 +855,8 @@ module.exports = {
   toKolkataCalendarDate,
   calculateCalendarDays,
   generateApplicationId,
+  getAdjustmentFaculty,
+  notifyAdjustmentFaculty,
   createApplication,
   hodReviewApplication,
   principalReviewApplication,

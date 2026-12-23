@@ -280,6 +280,11 @@ export default function FacultyDirectory() {
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-slate-800">{f.name}</span>
+                          {f.role === 'HOD' && (
+                            <span className="inline-flex items-center text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                              HOD
+                            </span>
+                          )}
                           {(!f.mobileNumber || !f.joiningDate) && (
                             <span 
                               className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded"

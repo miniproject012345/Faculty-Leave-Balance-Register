@@ -364,6 +364,166 @@ Faculty Leave Balance Register`,
 };
 
 /**
+ * Dispatches a work adjustment notification email to the assigned faculty/HOD substitute
+ * @param {Object} options
+ * @param {string} options.toEmail - Recipient registered email address (Faculty B)
+ * @param {string} options.recipientName - Full name of the assigned substitute (Faculty B)
+ * @param {string} options.applicantName - Full name of the applicant (Faculty A)
+ * @param {string} options.applicantEmployeeId - Employee/Staff ID of the applicant
+ * @param {string} options.applicantDepartment - Department of the applicant
+ * @param {string} options.applicationId - Leave application ID (e.g. LA-2026-0001)
+ * @param {string} options.category - Leave category (e.g. CASUAL)
+ * @param {string} options.startDate - Formatted leave start date
+ * @param {string} options.endDate - Formatted leave end date
+ * @param {Array<{ date: string, classDetails: string }>} options.adjustments - Grouped adjustment entries for this recipient
+ * @returns {Promise<{ success: boolean, messageId?: string, accepted?: string[], rejected?: string[], response?: string, error?: string, message?: string }>}
+ */
+const sendAdjustmentNotificationEmail = async ({
+  toEmail,
+  recipientName,
+  applicantName,
+  applicantEmployeeId,
+  applicantDepartment,
+  applicationId,
+  category,
+  startDate,
+  endDate,
+  adjustments = [],
+}) => {
+  if (!isEmailConfigured()) {
+    console.warn('⚠️ [Email Service Warning] EMAIL_USER or EMAIL_PASS is missing in backend/.env.');
+    return {
+      success: false,
+      error: 'EMAIL_CONFIG_MISSING',
+      message: 'Email delivery is currently not configured on this server. Please check EMAIL_USER and EMAIL_PASS in backend/.env.',
+    };
+  }
+
+  const transporter = createTransporter();
+
+  const textLines = adjustments.map(
+    (adj, idx) => `  ${idx + 1}. Date: ${adj.date} | Class / Lab Details: ${adj.classDetails}`
+  ).join('\n');
+
+  const htmlRows = adjustments.map(
+    (adj) => `
+      <tr>
+        <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-size: 13px; color: #334155; white-space: nowrap;">${adj.date}</td>
+        <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-size: 13px; color: #1e293b; font-weight: 500;">${adj.classDetails}</td>
+      </tr>
+    `
+  ).join('');
+
+  const dateRangeText = startDate === endDate ? startDate : `${startDate} to ${endDate}`;
+
+  const mailOptions = {
+    from: `"Faculty Leave Register" <${process.env.EMAIL_USER}>`,
+    to: toEmail,
+    replyTo: process.env.EMAIL_USER,
+    subject: 'Work Adjustment Assigned – Faculty Leave Register',
+    priority: 'high',
+    headers: {
+      'X-Priority': '1',
+      'X-MSMail-Priority': 'High',
+      'Importance': 'high',
+      'X-Mailer': 'Faculty Leave Management System',
+    },
+    text: `Dear ${recipientName},
+
+${applicantName} (${applicantEmployeeId}) has assigned work adjustment(s) to you while applying for leave on the Faculty Leave Balance Register portal.
+
+Leave Details:
+- Application ID: ${applicationId}
+- Applicant: ${applicantName} (${applicantEmployeeId})
+- Department: ${applicantDepartment}
+- Leave Category: ${category}
+- Leave Date(s): ${dateRangeText}
+
+Assigned Class / Lab Adjustment(s):
+${textLines}
+
+Please note these details in your schedule. If you have any conflict, please coordinate with ${applicantName} or the Head of Department.
+
+Sincerely,
+Faculty Leave Balance Register Administration`,
+    html: `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+        <div style="background-color: #142B4A; padding: 24px; text-align: center;">
+          <h1 style="color: #ffffff; margin: 0; font-size: 20px; font-weight: 700;">Faculty Leave Balance Register</h1>
+          <p style="color: #94a3b8; margin: 4px 0 0 0; font-size: 13px;">Academic Administration Portal</p>
+        </div>
+        <div style="padding: 32px 28px; color: #1e293b; line-height: 1.6;">
+          <p style="margin-top: 0; font-size: 15px;">Dear <strong>${recipientName}</strong>,</p>
+          <p style="font-size: 14px; color: #475569;">
+            <strong>${applicantName}</strong> (${applicantEmployeeId}) has assigned the following work adjustment(s) to you while applying for leave.
+          </p>
+          <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px 20px; margin: 20px 0; font-size: 13px; color: #334155;">
+            <p style="margin: 0 0 6px 0;"><strong style="color: #142B4A;">Application ID:</strong> ${applicationId}</p>
+            <p style="margin: 0 0 6px 0;"><strong style="color: #142B4A;">Applicant:</strong> ${applicantName} (${applicantEmployeeId})</p>
+            <p style="margin: 0 0 6px 0;"><strong style="color: #142B4A;">Department:</strong> ${applicantDepartment}</p>
+            <p style="margin: 0 0 6px 0;"><strong style="color: #142B4A;">Leave Category:</strong> ${category}</p>
+            <p style="margin: 0;"><strong style="color: #142B4A;">Leave Date(s):</strong> ${dateRangeText}</p>
+          </div>
+          <h2 style="font-size: 14px; color: #142B4A; margin: 20px 0 8px 0;">Assigned Class / Lab Adjustment(s)</h2>
+          <table style="width: 100%; border-collapse: collapse; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+            <thead>
+              <tr style="background-color: #f1f5f9;">
+                <th style="padding: 8px 12px; text-align: left; font-size: 12px; color: #475569; border-bottom: 1px solid #e2e8f0;">Date</th>
+                <th style="padding: 8px 12px; text-align: left; font-size: 12px; color: #475569; border-bottom: 1px solid #e2e8f0;">Class / Lab Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${htmlRows}
+            </tbody>
+          </table>
+          <p style="font-size: 13px; color: #475569; margin: 20px 0 0 0;">
+            Please note these details in your schedule. If you have any conflict, please coordinate with <strong>${applicantName}</strong> or the Head of Department.
+          </p>
+        </div>
+        <div style="background-color: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0;">
+          © ${new Date().getFullYear()} College Administration & Faculty Affairs. All rights reserved.
+        </div>
+      </div>
+    `,
+  };
+
+  try {
+    const info = await transporter.sendMail(mailOptions);
+    const wasAccepted = Array.isArray(info.accepted) && info.accepted.some(
+      (addr) => addr.toLowerCase() === toEmail.toLowerCase()
+    );
+
+    if (!wasAccepted) {
+      console.error(`\n❌ [SMTP Recipient Rejected] Adjustment notification to ${toEmail} was not accepted by SMTP.`);
+      return {
+        success: false,
+        error: 'RECIPIENT_NOT_ACCEPTED',
+        message: `SMTP server did not accept recipient address: ${toEmail}`,
+        accepted: info.accepted,
+        rejected: info.rejected,
+        response: info.response,
+      };
+    }
+
+    console.log(`\n📧 [Email Sent] Adjustment notification delivered to: ${toEmail} | Application: ${applicationId} | Message ID: ${info.messageId}`);
+    return {
+      success: true,
+      messageId: info.messageId,
+      accepted: info.accepted,
+      rejected: info.rejected,
+      response: info.response,
+    };
+  } catch (error) {
+    console.error(`\n❌ [SMTP Delivery Error] Failed to send adjustment notification to ${toEmail}:`, error.message);
+    return {
+      success: false,
+      error: 'SMTP_DELIVERY_FAILED',
+      message: `Failed to deliver adjustment notification email: ${error.message}`,
+    };
+  }
+};
+
+/**
  * Verifies SMTP connection to Gmail without sending an email
  */
 const verifyEmailConfig = async () => {
@@ -386,4 +546,5 @@ module.exports = {
   sendPasswordResetOtp,
   sendAbsenceReminderEmail,
   sendFacultyCredentialsEmail,
+  sendAdjustmentNotificationEmail,
 };

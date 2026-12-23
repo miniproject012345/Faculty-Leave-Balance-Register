@@ -86,11 +86,7 @@ export default function Login() {
       const result = await login(formData.email.trim(), formData.password);
 
       if (result.success) {
-        if (result.mustChangePassword) {
-          navigate('/change-password', { replace: true });
-        } else {
-          navigate(getRoleDashboard(result.user.role), { replace: true });
-        }
+        navigate(getRoleDashboard(result.user.role), { replace: true });
       } else {
         setServerError(result.message || 'Authentication failed. Please verify your credentials.');
       }

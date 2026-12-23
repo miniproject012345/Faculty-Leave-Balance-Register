@@ -577,8 +577,20 @@ export default function LeaveBalances() {
                           </span>
                         )}
                       </div>
-                      <span className={`font-bold font-mono ${entry.action === 'DEDUCT' ? 'text-rose-600' : 'text-primary'}`}>
-                        {entry.action === 'DEDUCT' ? `-${entry.days}` : `+${entry.days}`} Days
+                      <span
+                        className={`font-bold font-mono ${
+                          entry.action === 'APPROVED_LEAVE_DEDUCTION'
+                            ? 'text-rose-600'
+                            : entry.action === 'LOP_RECORDED'
+                            ? 'text-amber-600'
+                            : 'text-primary'
+                        }`}
+                      >
+                        {entry.action === 'APPROVED_LEAVE_DEDUCTION'
+                          ? `-${entry.days} Days`
+                          : entry.action === 'LOP_RECORDED'
+                          ? `${entry.days} Days (LOP)`
+                          : `+${entry.days} Days`}
                       </span>
                     </div>
                   ))}

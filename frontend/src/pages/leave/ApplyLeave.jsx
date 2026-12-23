@@ -2,7 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import DashboardShell from '../../layouts/DashboardShell';
 import { useAuth } from '../../context/AuthContext';
-import { getMyLeaveBalanceApi, createLeaveApplicationApi } from '../../services/api';
+import {
+  getMyLeaveBalanceApi,
+  getAdjustmentFacultyApi,
+  createLeaveApplicationApi,
+} from '../../services/api';
 import { 
   Calendar, 
   Clock, 
@@ -31,6 +35,11 @@ export default function ApplyLeave() {
   const [balance, setBalance] = useState(null);
   const [balanceLoading, setBalanceLoading] = useState(true);
 
+  // Registered faculty/HOD options for work adjustment dropdown
+  const [adjustmentFaculty, setAdjustmentFaculty] = useState([]);
+  const [facultyLoading, setFacultyLoading] = useState(true);
+  const [facultyError, setFacultyError] = useState(null);
+
   // Form State matching Screenshot 3
   const [category, setCategory] = useState('CASUAL');
   const [days, setDays] = useState(1);
@@ -44,6 +53,7 @@ export default function ApplyLeave() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
+  const [notificationWarning, setNotificationWarning] = useState(null);
 
   useEffect(() => {
     const s = searchParams.get('startDate');
@@ -56,7 +66,25 @@ export default function ApplyLeave() {
 
   useEffect(() => {
     fetchBalance();
+    fetchAdjustmentFaculty();
   }, []);
+
+  const fetchAdjustmentFaculty = async () => {
+    setFacultyLoading(true);
+    setFacultyError(null);
+    try {
+      const res = await getAdjustmentFacultyApi();
+      if (res.success && Array.isArray(res.faculty)) {
+        setAdjustmentFaculty(res.faculty);
+      } else {
+        setFacultyError(res.message || 'Unable to load registered faculty list.');
+      }
+    } catch {
+      setFacultyError('Unable to load registered faculty list.');
+    } finally {
+      setFacultyLoading(false);
+    }
+  };
 
   const fetchBalance = async () => {
     setBalanceLoading(true);
@@ -83,7 +111,7 @@ export default function ApplyLeave() {
       setWorkAdjustments((prev) => {
         const next = [...prev];
         while (next.length < count) {
-          next.push({ date: startDate || '', classDetails: '', adjustedWith: '' });
+          next.push({ date: startDate || '', classDetails: '', adjustedWithUser: '' });
         }
         return next.slice(0, count);
       });
@@ -109,12 +137,14 @@ export default function ApplyLeave() {
     setWorkAdjustments([]);
     setError(null);
     setSuccessMsg(null);
+    setNotificationWarning(null);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
+    setNotificationWarning(null);
 
     if (!startDate || !endDate) {
       setError('Please select both From Date and To Date.');
@@ -136,8 +166,16 @@ export default function ApplyLeave() {
     if (classesToAdjust > 0) {
       for (let i = 0; i < workAdjustments.length; i++) {
         const row = workAdjustments[i];
-        if (!row.classDetails || !row.adjustedWith) {
-          setError(`Please enter the class details and substitute teacher name for adjustment #${i + 1}.`);
+        if (!row.date) {
+          setError(`Please select a date for adjustment #${i + 1}.`);
+          return;
+        }
+        if (!row.classDetails || !row.classDetails.trim()) {
+          setError(`Please enter the class details for adjustment #${i + 1}.`);
+          return;
+        }
+        if (!row.adjustedWithUser) {
+          setError(`Please select a registered faculty or HOD member for adjustment #${i + 1}.`);
           return;
         }
       }
@@ -175,13 +213,31 @@ export default function ApplyLeave() {
         const targetDashboard = isHod ? '/dashboard/hod' : '/dashboard/faculty';
         const forwardTarget = isHod ? 'Principal for review' : 'HOD for review';
 
+        const adjNotif = res.adjustmentNotifications;
+        let notifNote = '';
+        if (adjNotif && adjNotif.totalRecipients > 0) {
+          const sentCount = adjNotif.sent?.length || 0;
+          const failedList = adjNotif.failed || [];
+          if (sentCount > 0) {
+            notifNote = ` Adjustment email notification sent to ${sentCount} colleague(s).`;
+          }
+          if (failedList.length > 0) {
+            const failedNames = failedList.map((f) => `${f.name}${f.error ? ` (${f.error})` : ''}`).join(', ');
+            setNotificationWarning(
+              `Leave application submitted, but adjustment email notification could not be delivered to: ${failedNames}.`
+            );
+          }
+        }
+
         setSuccessMsg(
-          `Leave request submitted successfully (Request ID: ${app?.applicationId || 'Submitted'}).${breakdownNote} Forwarded to ${forwardTarget}.`
+          `Leave request submitted successfully (Request ID: ${app?.applicationId || 'Submitted'}).${breakdownNote} Forwarded to ${forwardTarget}.${notifNote}`
         );
         fetchBalance();
-        setTimeout(() => {
-          navigate(targetDashboard);
-        }, 2200);
+        if (!adjNotif || !adjNotif.failed || adjNotif.failed.length === 0) {
+          setTimeout(() => {
+            navigate(targetDashboard);
+          }, 2200);
+        }
       } else {
         setError(res.message || 'Could not submit your leave request. Please check the fields and try again.');
       }
@@ -268,6 +324,16 @@ export default function ApplyLeave() {
             <div>
               <strong className="block font-bold">Request Submitted!</strong>
               <span>{successMsg}</span>
+            </div>
+          </div>
+        )}
+
+        {notificationWarning && (
+          <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <strong className="block font-bold">Adjustment Email Delivery Issue</strong>
+              <span>{notificationWarning}</span>
             </div>
           </div>
         )}
@@ -423,9 +489,16 @@ export default function ApplyLeave() {
                     Work Adjustment Details ({classesToAdjust} required)
                   </h3>
                   <span className="text-[11px] text-gray-400">
-                    Enter substitute faculty for each scheduled class/lab
+                    Select registered substitute faculty/HOD for each class/lab
                   </span>
                 </div>
+
+                {facultyError && (
+                  <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg text-[11px] flex items-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{facultyError}</span>
+                  </div>
+                )}
 
                 <div className="space-y-2.5">
                   {workAdjustments.map((adj, idx) => (
@@ -456,16 +529,24 @@ export default function ApplyLeave() {
                       </div>
                       <div>
                         <label className="block text-[11px] font-medium text-gray-500 mb-1">
-                          Substitute Teacher Name <span className="text-red-500">*</span>
+                          Substitute Teacher <span className="text-red-500">*</span>
                         </label>
-                        <input
-                          type="text"
-                          value={adj.adjustedWith}
-                          onChange={(e) => handleAdjustmentRowChange(idx, 'adjustedWith', e.target.value)}
-                          placeholder="e.g. Prof. Michael Chang"
-                          className="w-full bg-white border border-gray-300 rounded px-2.5 py-1.5 text-xs text-gray-800"
+                        <select
+                          value={adj.adjustedWithUser}
+                          onChange={(e) => handleAdjustmentRowChange(idx, 'adjustedWithUser', e.target.value)}
+                          disabled={facultyLoading}
+                          className="w-full bg-white border border-gray-300 rounded px-2.5 py-1.5 text-xs text-gray-800 focus:outline-hidden focus:border-[#0d9488]"
                           required
-                        />
+                        >
+                          <option value="">
+                            {facultyLoading ? 'Loading registered faculty...' : '-- Select Faculty / HOD --'}
+                          </option>
+                          {adjustmentFaculty.map((member) => (
+                            <option key={member._id} value={member._id}>
+                              {member.name} ({member.employeeId}) - {member.department}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
                   ))}

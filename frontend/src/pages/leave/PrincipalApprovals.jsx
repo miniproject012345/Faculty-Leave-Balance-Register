@@ -16,7 +16,9 @@ import {
   FileText
 } from 'lucide-react';
 
-const DEPARTMENTS = ['ALL', 'CSE', 'ECE', 'MECH', 'CIVIL', 'EEE'];
+import { DEPARTMENTS as INSTITUTIONAL_DEPARTMENTS } from '../../data/demoAccounts';
+
+const DEPARTMENTS = ['ALL', ...INSTITUTIONAL_DEPARTMENTS];
 const STATUSES = ['ALL', 'PENDING_PRINCIPAL', 'PENDING_HOD', 'APPROVED', 'REJECTED_BY_PRINCIPAL', 'REJECTED_BY_HOD'];
 
 export default function PrincipalApprovals() {
