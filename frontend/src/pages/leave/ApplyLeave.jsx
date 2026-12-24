@@ -75,7 +75,13 @@ export default function ApplyLeave() {
     try {
       const res = await getAdjustmentFacultyApi();
       if (res.success && Array.isArray(res.faculty)) {
-        setAdjustmentFaculty(res.faculty);
+        const list =
+          user?.role === 'HOD'
+            ? res.faculty.filter(
+                (f) => f.role === 'FACULTY' && f.department === user?.department
+              )
+            : res.faculty;
+        setAdjustmentFaculty(list);
       } else {
         setFacultyError(res.message || 'Unable to load registered faculty list.');
       }

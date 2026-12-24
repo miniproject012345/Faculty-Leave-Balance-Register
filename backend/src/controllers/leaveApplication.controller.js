@@ -70,7 +70,7 @@ const getMyApplicationsHandler = async (req, res, next) => {
  */
 const getAdjustmentFacultyHandler = async (req, res, next) => {
   try {
-    const faculty = await leaveApplicationService.getAdjustmentFaculty(req.user._id);
+    const faculty = await leaveApplicationService.getAdjustmentFaculty(req.user);
     res.status(200).json({
       success: true,
       faculty,

@@ -21,15 +21,25 @@ const formatEmailDate = (dateInput) => {
 };
 
 /**
- * Fetch active registered FACULTY and HOD users eligible for work adjustments,
+ * Fetch active registered users eligible for work adjustments,
  * excluding the currently logged-in applicant.
+ * For HODs, strictly restricts to active FACULTY in the HOD's own department.
  */
-const getAdjustmentFaculty = async (currentUserId) => {
-  return User.find({
+const getAdjustmentFaculty = async (currentUser) => {
+  const currentUserId = currentUser?._id || currentUser;
+  const query = {
     _id: { $ne: currentUserId },
     isActive: true,
-    role: { $in: ADJUSTMENT_ELIGIBLE_ROLES },
-  })
+  };
+
+  if (currentUser && typeof currentUser === 'object' && currentUser.role === 'HOD') {
+    query.role = 'FACULTY';
+    query.department = (currentUser.department || '').trim();
+  } else {
+    query.role = { $in: ADJUSTMENT_ELIGIBLE_ROLES };
+  }
+
+  return User.find(query)
     .select('_id name employeeId department designation role')
     .sort({ department: 1, name: 1 });
 };
@@ -345,6 +355,14 @@ const createApplication = async ({
             400
           );
         }
+        if (applicant.role === 'HOD') {
+          if (targetUser.role !== 'FACULTY' || (targetUser.department || '').trim() !== (applicant.department || '').trim()) {
+            throw createError(
+              `Work adjustment entry ${i + 1}: HOD can only assign work adjustments to active FACULTY in their own department (${applicant.department}).`,
+              403
+            );
+          }
+        }
         userCache.set(targetId, targetUser);
       }
 
@@ -465,9 +483,14 @@ const hodReviewApplication = async (applicationId, { decision, remarks, hodUser 
     throw createError('HOD cannot review or approve their own leave application', 403);
   }
 
-  // Enforce departmental scoping
-  if (application.department !== hodUser.department) {
-    throw createError(`HOD can only review applications within their department (${hodUser.department})`, 403);
+  // Enforce departmental scoping using both the application record and the applicant's live DB department
+  const hodDept = (hodUser.department || '').trim();
+  const appDept = (application.department || '').trim();
+  const applicantUser = await User.findById(application.applicant).select('department role');
+  const applicantDept = applicantUser ? (applicantUser.department || '').trim() : appDept;
+
+  if (!hodDept || appDept !== hodDept || applicantDept !== hodDept) {
+    throw createError(`HOD can only review applications within their department (${hodDept})`, 403);
   }
 
   if (application.status !== 'PENDING_HOD') {
