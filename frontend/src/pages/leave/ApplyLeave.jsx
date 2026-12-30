@@ -65,18 +65,11 @@ export default function ApplyLeave() {
   }, [searchParams]);
 
   const activeLeaveYear = Math.max(new Date().getFullYear(), 2027);
-  const selectedLeaveYear =
-    startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate)
-      ? parseInt(startDate.slice(0, 4), 10)
-      : activeLeaveYear;
 
   useEffect(() => {
-    fetchBalance(selectedLeaveYear);
-  }, [selectedLeaveYear]);
-
-  useEffect(() => {
+    fetchBalance(activeLeaveYear);
     fetchAdjustmentFaculty();
-  }, []);
+  }, [activeLeaveYear]);
 
   const fetchAdjustmentFaculty = async () => {
     setFacultyLoading(true);

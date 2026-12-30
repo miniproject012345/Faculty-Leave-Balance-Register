@@ -17,6 +17,7 @@ import {
 
 export default function FacultyDashboard() {
   const { user } = useAuth();
+  const ACTIVE_LEAVE_YEAR = Math.max(new Date().getFullYear(), 2027);
   const [balance, setBalance] = useState(null);
   const [balanceLoading, setBalanceLoading] = useState(true);
   const [recentApplications, setRecentApplications] = useState([]);
@@ -28,13 +29,14 @@ export default function FacultyDashboard() {
   }, []);
 
   const fetchDashboardData = async () => {
-    // 1. Fetch balance for active leave year (2027+)
+    // 1. Fetch balance for active leave year (2027)
     setBalanceLoading(true);
     try {
-      const activeYear = Math.max(new Date().getFullYear(), 2027);
-      const bRes = await getMyLeaveBalanceApi(activeYear);
+      const bRes = await getMyLeaveBalanceApi(ACTIVE_LEAVE_YEAR);
       if (bRes.success && bRes.balance) {
         setBalance(bRes.balance);
+      } else {
+        setBalance(null);
       }
     } catch (err) {
       console.error('Balance fetch error', err);
@@ -173,7 +175,7 @@ export default function FacultyDashboard() {
             <div>
               <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-4">
                 <h2 className="text-base font-bold text-[#0f2b48]">
-                  Leave balance ({balance?.year || new Date().getFullYear()})
+                  Leave balance ({balance?.year || ACTIVE_LEAVE_YEAR})
                 </h2>
                 <Link
                   to="/leave/apply"

@@ -271,7 +271,7 @@ const createApplication = async ({
 
   // 5. Timezone-safe date normalization and date span check (Asia/Kolkata)
   const { calendarDays, startCalendar, endCalendar } = calculateCalendarDays(startDate, endDate);
-  const applicationYear = startCalendar.year;
+  const applicationYear = Math.max(startCalendar.year, 2027);
 
   if (startCalendar.year !== endCalendar.year) {
     throw createError('Leave application cannot span across multiple calendar years', 400);
