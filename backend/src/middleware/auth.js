@@ -22,7 +22,12 @@ const protect = async (req, res, next) => {
     }
 
     const cookieName = getCookieName();
-    const token = req.cookies ? req.cookies[cookieName] : null;
+    let token = req.cookies ? req.cookies[cookieName] : null;
+
+    // Fallback: accept Authorization: Bearer <token> when cross-site cookies are blocked by browser privacy rules
+    if (!token && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+      token = req.headers.authorization.slice(7).trim();
+    }
 
     if (!token) {
       return res.status(401).json({

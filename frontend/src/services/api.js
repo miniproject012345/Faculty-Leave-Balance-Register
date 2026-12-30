@@ -15,14 +15,35 @@ const resolveApiBaseUrl = () => {
 };
 
 const API_BASE_URL = resolveApiBaseUrl();
+const AUTH_TOKEN_KEY = 'flr_auth_token';
+
+const getStoredToken = () => {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage.getItem(AUTH_TOKEN_KEY) : null;
+  } catch {
+    return null;
+  }
+};
+
+const setStoredToken = (token) => {
+  try {
+    if (typeof window === 'undefined') return;
+    if (token) window.sessionStorage.setItem(AUTH_TOKEN_KEY, token);
+    else window.sessionStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+};
 
 /**
  * Generic fetch wrapper handling JSON responses, errors, and HTTP-only cookies
  */
 const request = async (endpoint, options = {}) => {
   const url = `${API_BASE_URL}${endpoint}`;
+  const storedToken = getStoredToken();
   const defaultHeaders = {
     'Content-Type': 'application/json',
+    ...(storedToken ? { Authorization: `Bearer ${storedToken}` } : {}),
   };
 
   const config = {
@@ -72,19 +93,27 @@ export const checkHealth = async () => {
  * Authentication Endpoints
  */
 
-// Login user and establish HTTP-only cookie session
+// Login user and establish HTTP-only cookie session (with Bearer fallback for cross-site browsers)
 export const loginApi = async (credentials) => {
-  return request('/auth/login', {
+  const res = await request('/auth/login', {
     method: 'POST',
     body: JSON.stringify(credentials),
   });
+  if (res.success && res.token) {
+    setStoredToken(res.token);
+  }
+  return res;
 };
 
 // Logout user and clear HTTP-only session cookie
 export const logoutApi = async () => {
-  return request('/auth/logout', {
-    method: 'POST',
-  });
+  try {
+    return await request('/auth/logout', {
+      method: 'POST',
+    });
+  } finally {
+    setStoredToken(null);
+  }
 };
 
 // Retrieve current authenticated session user
