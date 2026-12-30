@@ -1,19 +1,219 @@
 const nodemailer = require('nodemailer');
 
+const DEFAULT_SENDER_NAME = 'Faculty Leave Register';
+const HTTP_TIMEOUT_MS = 15000;
+
 /**
- * Validates whether Gmail SMTP credentials are configured
+ * Determines which email transport provider is currently configured.
+ * Priority: Brevo HTTPS API (port 443) -> Resend HTTPS API (port 443) -> Gmail SMTP (port 587).
+ * Render Free Web Services block outbound SMTP ports 25/465/587, so HTTPS APIs are preferred.
+ * @returns {'brevo' | 'resend' | 'smtp' | 'none'}
  */
-const isEmailConfigured = () => {
-  const user = process.env.EMAIL_USER;
-  const pass = process.env.EMAIL_PASS;
-  return Boolean(user && user.trim() && pass && pass.trim());
+const getEmailProvider = () => {
+  if ((process.env.BREVO_API_KEY || '').trim()) return 'brevo';
+  if ((process.env.RESEND_API_KEY || '').trim()) return 'resend';
+  const user = (process.env.EMAIL_USER || '').trim();
+  const pass = (process.env.EMAIL_PASS || '').trim();
+  if (user && pass) return 'smtp';
+  return 'none';
 };
 
 /**
- * Creates Nodemailer transporter for Gmail SMTP
+ * Validates whether any email delivery provider is configured
+ */
+const isEmailConfigured = () => getEmailProvider() !== 'none';
+
+/**
+ * Resolves the sender email address (EMAIL_FROM preferred, falling back to EMAIL_USER)
+ */
+const getSenderAddress = () => {
+  const from = (process.env.EMAIL_FROM || '').trim();
+  if (from) return from;
+  return (process.env.EMAIL_USER || '').trim();
+};
+
+/**
+ * Parses a sender string like "Name <email@example.com>" or "email@example.com"
+ */
+const parseSender = (rawSender, fallbackName = DEFAULT_SENDER_NAME) => {
+  const match = rawSender.match(/^"?([^"<]+?)"?\s*<([^>]+)>$/);
+  if (match) {
+    return { name: match[1].trim() || fallbackName, email: match[2].trim() };
+  }
+  return { name: fallbackName, email: rawSender.trim() };
+};
+
+/**
+ * Sends an email via Brevo Transactional HTTPS API (port 443 - works on Render free tier).
+ * Supports any recipient using a single verified sender address (including Gmail).
+ */
+const sendViaBrevo = async ({ toEmail, subject, text, html, replyTo, label }) => {
+  const apiKey = (process.env.BREVO_API_KEY || '').trim();
+  const rawSender = getSenderAddress();
+  if (!rawSender) {
+    console.error(`❌ [Brevo Config Error] Missing EMAIL_FROM (or EMAIL_USER) for ${label}`);
+    return {
+      success: false,
+      provider: 'brevo',
+      error: 'EMAIL_SENDER_MISSING',
+      message: 'Sender email address is not configured. Set EMAIL_FROM in Render environment variables.',
+    };
+  }
+
+  const sender = parseSender(rawSender);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), HTTP_TIMEOUT_MS);
+
+  try {
+    const payload = {
+      sender,
+      to: [{ email: toEmail }],
+      subject,
+      textContent: text,
+      htmlContent: html,
+      ...(replyTo ? { replyTo: parseSender(replyTo) } : {}),
+    };
+
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    const bodyText = await res.text();
+    let data = {};
+    try {
+      data = bodyText ? JSON.parse(bodyText) : {};
+    } catch {
+      data = {};
+    }
+
+    if (!res.ok) {
+      const apiMsg = data?.message || data?.code || `HTTP ${res.status}`;
+      console.error(`❌ [Brevo Delivery Error] status=${res.status} recipient=${toEmail} label=${label} msg=${apiMsg}`);
+      return {
+        success: false,
+        provider: 'brevo',
+        error: res.status === 401 ? 'EMAIL_AUTH_FAILED' : 'BREVO_DELIVERY_FAILED',
+        message: `Failed to deliver email via Brevo API (${res.status}): ${apiMsg}`,
+      };
+    }
+
+    const messageId = data?.messageId || null;
+    console.log(`📧 [Email Sent via Brevo HTTPS] label=${label} to=${toEmail} messageId=${messageId || 'n/a'}`);
+    return {
+      success: true,
+      provider: 'brevo',
+      messageId,
+      accepted: [toEmail],
+      rejected: [],
+      response: `Brevo HTTPS ${res.status}`,
+    };
+  } catch (error) {
+    const isTimeout = error?.name === 'AbortError';
+    console.error(`❌ [Brevo Delivery Error] code=${isTimeout ? 'TIMEOUT' : error?.code || 'FETCH_ERROR'} recipient=${toEmail} label=${label} msg=${error?.message}`);
+    return {
+      success: false,
+      provider: 'brevo',
+      error: isTimeout ? 'EMAIL_TIMEOUT' : 'BREVO_DELIVERY_FAILED',
+      message: isTimeout
+        ? 'Brevo email API request timed out.'
+        : `Failed to deliver email via Brevo API: ${error.message}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/**
+ * Sends an email via Resend HTTPS API (port 443 - works on Render free tier).
+ */
+const sendViaResend = async ({ toEmail, subject, text, html, replyTo, label }) => {
+  const apiKey = (process.env.RESEND_API_KEY || '').trim();
+  const rawSender = getSenderAddress() || `${DEFAULT_SENDER_NAME} <onboarding@resend.dev>`;
+  const sender = parseSender(rawSender);
+  const formattedFrom = `${sender.name} <${sender.email}>`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), HTTP_TIMEOUT_MS);
+
+  try {
+    const payload = {
+      from: formattedFrom,
+      to: [toEmail],
+      subject,
+      text,
+      html,
+      ...(replyTo ? { reply_to: parseSender(replyTo).email } : {}),
+    };
+
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    const bodyText = await res.text();
+    let data = {};
+    try {
+      data = bodyText ? JSON.parse(bodyText) : {};
+    } catch {
+      data = {};
+    }
+
+    if (!res.ok) {
+      const apiMsg = data?.message || data?.name || `HTTP ${res.status}`;
+      console.error(`❌ [Resend Delivery Error] status=${res.status} recipient=${toEmail} label=${label} msg=${apiMsg}`);
+      return {
+        success: false,
+        provider: 'resend',
+        error: res.status === 401 || res.status === 403 ? 'EMAIL_AUTH_FAILED' : 'RESEND_DELIVERY_FAILED',
+        message: `Failed to deliver email via Resend API (${res.status}): ${apiMsg}`,
+      };
+    }
+
+    const messageId = data?.id || null;
+    console.log(`📧 [Email Sent via Resend HTTPS] label=${label} to=${toEmail} messageId=${messageId || 'n/a'}`);
+    return {
+      success: true,
+      provider: 'resend',
+      messageId,
+      accepted: [toEmail],
+      rejected: [],
+      response: `Resend HTTPS ${res.status}`,
+    };
+  } catch (error) {
+    const isTimeout = error?.name === 'AbortError';
+    console.error(`❌ [Resend Delivery Error] code=${isTimeout ? 'TIMEOUT' : error?.code || 'FETCH_ERROR'} recipient=${toEmail} label=${label} msg=${error?.message}`);
+    return {
+      success: false,
+      provider: 'resend',
+      error: isTimeout ? 'EMAIL_TIMEOUT' : 'RESEND_DELIVERY_FAILED',
+      message: isTimeout
+        ? 'Resend email API request timed out.'
+        : `Failed to deliver email via Resend API: ${error.message}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/**
+ * Creates Nodemailer transporter for Gmail SMTP (local development / paid Render fallback)
  */
 const createTransporter = () => {
-  if (!isEmailConfigured()) {
+  const user = (process.env.EMAIL_USER || '').trim();
+  const pass = (process.env.EMAIL_PASS || '').replace(/\s+/g, '');
+  if (!user || !pass) {
     return null;
   }
 
@@ -22,8 +222,8 @@ const createTransporter = () => {
     port: 587,
     secure: false, // Upgraded via STARTTLS with strict TLS certificate verification
     auth: {
-      user: (process.env.EMAIL_USER || '').trim(),
-      pass: (process.env.EMAIL_PASS || '').replace(/\s+/g, ''),
+      user,
+      pass,
     },
     tls: {
       rejectUnauthorized: true, // Strict TLS verification enforced
@@ -35,35 +235,99 @@ const createTransporter = () => {
 };
 
 /**
+ * Unified email dispatcher: routes to Brevo HTTPS API -> Resend HTTPS API -> Gmail SMTP fallback.
+ */
+const deliverEmail = async ({ toEmail, subject, text, html, label = 'email' }) => {
+  const provider = getEmailProvider();
+  if (provider === 'none') {
+    console.warn('⚠️ [Email Service Warning] No email provider configured (set BREVO_API_KEY, RESEND_API_KEY, or EMAIL_USER/EMAIL_PASS).');
+    return {
+      success: false,
+      provider: 'none',
+      error: 'EMAIL_CONFIG_MISSING',
+      message: 'Email delivery is not configured on this server. Set BREVO_API_KEY (recommended for Render) and EMAIL_FROM.',
+    };
+  }
+
+  const replyTo = getSenderAddress() || undefined;
+
+  if (provider === 'brevo') {
+    return sendViaBrevo({ toEmail, subject, text, html, replyTo, label });
+  }
+
+  if (provider === 'resend') {
+    return sendViaResend({ toEmail, subject, text, html, replyTo, label });
+  }
+
+  // Fallback: Gmail SMTP (port 587)
+  const transporter = createTransporter();
+  const senderEmail = (process.env.EMAIL_USER || '').trim();
+  const mailOptions = {
+    from: `"${DEFAULT_SENDER_NAME}" <${senderEmail}>`,
+    to: toEmail,
+    replyTo: senderEmail,
+    subject,
+    priority: 'high',
+    headers: {
+      'X-Priority': '1',
+      'X-MSMail-Priority': 'High',
+      Importance: 'high',
+      'X-Mailer': 'Faculty Leave Management System',
+    },
+    text,
+    html,
+  };
+
+  try {
+    const info = await transporter.sendMail(mailOptions);
+    const wasAccepted = Array.isArray(info.accepted) && info.accepted.some(
+      (addr) => addr.toLowerCase() === toEmail.toLowerCase()
+    );
+
+    if (!wasAccepted) {
+      console.error(`\n❌ [SMTP Recipient Rejected] label=${label} to=${toEmail} rejected:`, info.rejected);
+      return {
+        success: false,
+        provider: 'smtp',
+        error: 'RECIPIENT_NOT_ACCEPTED',
+        message: `SMTP server did not accept recipient address: ${toEmail}`,
+        accepted: info.accepted,
+        rejected: info.rejected,
+        response: info.response,
+      };
+    }
+
+    console.log(`\n📧 [Email Sent via SMTP] label=${label} to=${toEmail} messageId=${info.messageId}`);
+    return {
+      success: true,
+      provider: 'smtp',
+      messageId: info.messageId,
+      accepted: info.accepted,
+      rejected: info.rejected,
+      response: info.response,
+    };
+  } catch (error) {
+    const safeCode = error?.code || 'SMTP_ERROR';
+    console.error(`\n❌ [SMTP Delivery Error] code=${safeCode} label=${label} recipient=${toEmail} msg=${error?.message || 'Unknown error'}`);
+    return {
+      success: false,
+      provider: 'smtp',
+      error: safeCode === 'EAUTH' ? 'SMTP_AUTH_FAILED' : safeCode === 'ETIMEDOUT' ? 'SMTP_TIMEOUT' : 'SMTP_DELIVERY_FAILED',
+      message: `Failed to deliver ${label} (${safeCode}): ${error.message}`,
+    };
+  }
+};
+
+/**
  * Dispatches a password reset OTP email using real Gmail SMTP
  * @param {string} toEmail - Recipient email address
  * @param {string} otp - 6-digit plain text OTP
  * @returns {Promise<{ success: boolean, messageId?: string, accepted?: string[], rejected?: string[], response?: string, error?: string, message?: string }>}
  */
 const sendPasswordResetOtp = async (toEmail, otp) => {
-  if (!isEmailConfigured()) {
-    console.warn('⚠️ [Email Service Warning] EMAIL_USER or EMAIL_PASS is missing in backend/.env.');
-    return {
-      success: false,
-      error: 'EMAIL_CONFIG_MISSING',
-      message: 'Email delivery is currently not configured on this server. Please contact the administrator.',
-    };
-  }
-
-  const transporter = createTransporter();
-
-  const mailOptions = {
-    from: `"Faculty Leave Register" <${process.env.EMAIL_USER}>`,
-    to: toEmail,
-    replyTo: process.env.EMAIL_USER,
+  return deliverEmail({
+    toEmail,
     subject: 'Faculty Leave Register - Password Reset OTP',
-    priority: 'high',
-    headers: {
-      'X-Priority': '1',
-      'X-MSMail-Priority': 'High',
-      'Importance': 'high',
-      'X-Mailer': 'Faculty Leave Management System',
-    },
     text: `Hello,
 
 You have requested to reset your password for the Faculty Leave Balance Register portal.
@@ -107,42 +371,8 @@ Faculty Leave Balance Register Administration`,
         </div>
       </div>
     `,
-  };
-
-  try {
-    const info = await transporter.sendMail(mailOptions);
-    const wasAccepted = Array.isArray(info.accepted) && info.accepted.some(
-      (addr) => addr.toLowerCase() === toEmail.toLowerCase()
-    );
-
-    if (!wasAccepted) {
-      console.error(`\n❌ [SMTP Recipient Rejected] Address ${toEmail} was not accepted by SMTP. Rejected:`, info.rejected);
-      return {
-        success: false,
-        error: 'RECIPIENT_NOT_ACCEPTED',
-        message: `SMTP server did not accept recipient address: ${toEmail}`,
-        accepted: info.accepted,
-        rejected: info.rejected,
-        response: info.response,
-      };
-    }
-
-    console.log(`\n📧 [Email Sent] OTP delivered to: ${toEmail} | Message ID: ${info.messageId} | SMTP Response: ${info.response}`);
-    return {
-      success: true,
-      messageId: info.messageId,
-      accepted: info.accepted,
-      rejected: info.rejected,
-      response: info.response,
-    };
-  } catch (error) {
-    console.error(`\n❌ [SMTP Delivery Error] Failed to send OTP to ${toEmail}:`, error.message);
-    return {
-      success: false,
-      error: 'SMTP_DELIVERY_FAILED',
-      message: `Failed to deliver verification email: ${error.message}`,
-    };
-  }
+    label: 'password reset OTP',
+  });
 };
 
 /**
@@ -162,29 +392,11 @@ const sendAbsenceReminderEmail = async ({
   reminderNumber,
   attemptNumber,
 }) => {
-  if (!isEmailConfigured()) {
-    console.warn('⚠️ [Email Service Warning] EMAIL_USER or EMAIL_PASS is missing in backend/.env.');
-    return {
-      success: false,
-      error: 'EMAIL_CONFIG_MISSING',
-      message: 'Email delivery is currently not configured on this server.',
-    };
-  }
+  const portalBaseUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/+$/, '');
 
-  const transporter = createTransporter();
-
-  const mailOptions = {
-    from: `"Faculty Leave Register" <${process.env.EMAIL_USER}>`,
-    to: toEmail,
-    replyTo: process.env.EMAIL_USER,
+  return deliverEmail({
+    toEmail,
     subject: `Reminder #${reminderNumber}: Action Required - Unapplied Absence on ${absenceDateFormatted}`,
-    priority: 'high',
-    headers: {
-      'X-Priority': '1',
-      'X-MSMail-Priority': 'High',
-      'Importance': 'high',
-      'X-Mailer': 'Faculty Leave Management System',
-    },
     text: `Dear ${facultyName},
 
 This is an automated notification (Reminder #${reminderNumber}) regarding your recorded absence on ${absenceDateFormatted}.
@@ -192,7 +404,7 @@ This is an automated notification (Reminder #${reminderNumber}) regarding your r
 Our records indicate that no formal leave application has been submitted for this date.
 
 Please log in to the Faculty Leave Balance Register portal as soon as possible and submit a regular leave application:
-Portal: http://localhost:5173/leave/apply
+Portal: ${portalBaseUrl}/leave/apply
 
 If you have already submitted an application, this reminder cadence will automatically resolve.
 
@@ -221,7 +433,7 @@ Faculty Leave Balance Register`,
             Please log in to submit your formal leave application to regularize this absence:
           </p>
           <div style="text-align: center; margin: 24px 0;">
-            <a href="http://localhost:5173/leave/apply" style="background-color: #142B4A; color: #ffffff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px; display: inline-block;">Submit Leave Application</a>
+            <a href="${portalBaseUrl}/leave/apply" style="background-color: #142B4A; color: #ffffff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px; display: inline-block;">Submit Leave Application</a>
           </div>
           <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">
             Note: Once your application is submitted, reminder notifications will automatically stop. Reminders repeat every 48 hours until regularized.
@@ -232,16 +444,8 @@ Faculty Leave Balance Register`,
         </div>
       </div>
     `,
-  };
-
-  const info = await transporter.sendMail(mailOptions);
-  return {
-    success: true,
-    messageId: info.messageId,
-    accepted: info.accepted,
-    rejected: info.rejected,
-    response: info.response,
-  };
+    label: 'absence reminder email',
+  });
 };
 
 /**
@@ -257,29 +461,9 @@ const sendFacultyCredentialsEmail = async ({
   facultyName,
   temporaryPassword,
 }) => {
-  if (!isEmailConfigured()) {
-    console.warn('⚠️ [Email Service Warning] EMAIL_USER or EMAIL_PASS is missing in backend/.env.');
-    return {
-      success: false,
-      error: 'EMAIL_CONFIG_MISSING',
-      message: 'Email delivery is currently not configured on this server. Please check EMAIL_USER and EMAIL_PASS in backend/.env.',
-    };
-  }
-
-  const transporter = createTransporter();
-
-  const mailOptions = {
-    from: `"Faculty Leave Register" <${process.env.EMAIL_USER}>`,
-    to: toEmail,
-    replyTo: process.env.EMAIL_USER,
+  return deliverEmail({
+    toEmail,
     subject: 'Faculty Account Created – Login Credentials',
-    priority: 'high',
-    headers: {
-      'X-Priority': '1',
-      'X-MSMail-Priority': 'High',
-      'Importance': 'high',
-      'X-Mailer': 'Faculty Leave Management System',
-    },
     text: `Dear ${facultyName},
 
 Your account on the Faculty Leave Balance Register portal has been created by the Principal.
@@ -328,43 +512,8 @@ Faculty Leave Balance Register`,
         </div>
       </div>
     `,
-  };
-
-  try {
-    const info = await transporter.sendMail(mailOptions);
-    const wasAccepted = Array.isArray(info.accepted) && info.accepted.some(
-      (addr) => addr.toLowerCase() === toEmail.toLowerCase()
-    );
-
-    if (!wasAccepted) {
-      console.error(`\n❌ [SMTP Recipient Rejected] Credentials email to ${toEmail} was not accepted by SMTP.`);
-      return {
-        success: false,
-        error: 'RECIPIENT_NOT_ACCEPTED',
-        message: `SMTP server did not accept recipient address: ${toEmail}`,
-        accepted: info.accepted,
-        rejected: info.rejected,
-        response: info.response,
-      };
-    }
-
-    console.log(`\n📧 [Email Sent] Account credentials delivered to: ${toEmail} | Message ID: ${info.messageId}`);
-    return {
-      success: true,
-      messageId: info.messageId,
-      accepted: info.accepted,
-      rejected: info.rejected,
-      response: info.response,
-    };
-  } catch (error) {
-    const safeCode = error?.code || 'SMTP_ERROR';
-    console.error(`\n❌ [SMTP Delivery Error] code=${safeCode} recipient=${toEmail} msg=${error?.message || 'Unknown error'}`);
-    return {
-      success: false,
-      error: safeCode === 'EAUTH' ? 'SMTP_AUTH_FAILED' : safeCode === 'ETIMEDOUT' ? 'SMTP_TIMEOUT' : 'SMTP_DELIVERY_FAILED',
-      message: `Failed to deliver credentials email (${safeCode}): ${error.message}`,
-    };
-  }
+    label: 'credentials email',
+  });
 };
 
 /**
@@ -394,17 +543,6 @@ const sendAdjustmentNotificationEmail = async ({
   endDate,
   adjustments = [],
 }) => {
-  if (!isEmailConfigured()) {
-    console.warn('⚠️ [Email Service Warning] EMAIL_USER or EMAIL_PASS is missing in backend/.env.');
-    return {
-      success: false,
-      error: 'EMAIL_CONFIG_MISSING',
-      message: 'Email delivery is currently not configured on this server. Please check EMAIL_USER and EMAIL_PASS in backend/.env.',
-    };
-  }
-
-  const transporter = createTransporter();
-
   const textLines = adjustments.map(
     (adj, idx) => `  ${idx + 1}. Date: ${adj.date} | Class / Lab Details: ${adj.classDetails}`
   ).join('\n');
@@ -420,18 +558,9 @@ const sendAdjustmentNotificationEmail = async ({
 
   const dateRangeText = startDate === endDate ? startDate : `${startDate} to ${endDate}`;
 
-  const mailOptions = {
-    from: `"Faculty Leave Register" <${process.env.EMAIL_USER}>`,
-    to: toEmail,
-    replyTo: process.env.EMAIL_USER,
+  return deliverEmail({
+    toEmail,
     subject: 'Work Adjustment Assigned – Faculty Leave Register',
-    priority: 'high',
-    headers: {
-      'X-Priority': '1',
-      'X-MSMail-Priority': 'High',
-      'Importance': 'high',
-      'X-Mailer': 'Faculty Leave Management System',
-    },
     text: `Dear ${recipientName},
 
 ${applicantName} (${applicantEmployeeId}) has assigned work adjustment(s) to you while applying for leave on the Faculty Leave Balance Register portal.
@@ -489,62 +618,66 @@ Faculty Leave Balance Register Administration`,
         </div>
       </div>
     `,
-  };
-
-  try {
-    const info = await transporter.sendMail(mailOptions);
-    const wasAccepted = Array.isArray(info.accepted) && info.accepted.some(
-      (addr) => addr.toLowerCase() === toEmail.toLowerCase()
-    );
-
-    if (!wasAccepted) {
-      console.error(`\n❌ [SMTP Recipient Rejected] Adjustment notification to ${toEmail} was not accepted by SMTP.`);
-      return {
-        success: false,
-        error: 'RECIPIENT_NOT_ACCEPTED',
-        message: `SMTP server did not accept recipient address: ${toEmail}`,
-        accepted: info.accepted,
-        rejected: info.rejected,
-        response: info.response,
-      };
-    }
-
-    console.log(`\n📧 [Email Sent] Adjustment notification delivered to: ${toEmail} | Application: ${applicationId} | Message ID: ${info.messageId}`);
-    return {
-      success: true,
-      messageId: info.messageId,
-      accepted: info.accepted,
-      rejected: info.rejected,
-      response: info.response,
-    };
-  } catch (error) {
-    console.error(`\n❌ [SMTP Delivery Error] Failed to send adjustment notification to ${toEmail}:`, error.message);
-    return {
-      success: false,
-      error: 'SMTP_DELIVERY_FAILED',
-      message: `Failed to deliver adjustment notification email: ${error.message}`,
-    };
-  }
+    label: 'adjustment notification email',
+  });
 };
 
 /**
- * Verifies SMTP connection to Gmail without sending an email
+ * Verifies configured email provider status without exposing secrets
  */
 const verifyEmailConfig = async () => {
-  if (!isEmailConfigured()) {
-    return { configured: false, ready: false, message: 'EMAIL_USER or EMAIL_PASS is missing in .env' };
+  const provider = getEmailProvider();
+  if (provider === 'none') {
+    return {
+      configured: false,
+      ready: false,
+      provider: 'none',
+      message: 'No email provider configured (set BREVO_API_KEY, RESEND_API_KEY, or EMAIL_USER/EMAIL_PASS)',
+    };
+  }
+
+  if (provider === 'brevo') {
+    const hasSender = Boolean(getSenderAddress());
+    return {
+      configured: true,
+      ready: hasSender,
+      provider: 'brevo',
+      message: hasSender
+        ? 'Brevo HTTPS API is configured (port 443, Render-compatible)'
+        : 'BREVO_API_KEY is set, but EMAIL_FROM (or EMAIL_USER) is missing',
+    };
+  }
+
+  if (provider === 'resend') {
+    return {
+      configured: true,
+      ready: true,
+      provider: 'resend',
+      message: 'Resend HTTPS API is configured (port 443, Render-compatible)',
+    };
   }
 
   try {
     const transporter = createTransporter();
     await transporter.verify();
-    return { configured: true, ready: true, message: 'Gmail SMTP server is ready to deliver messages' };
+    return {
+      configured: true,
+      ready: true,
+      provider: 'smtp',
+      message: 'Gmail SMTP server is ready to deliver messages',
+    };
   } catch (error) {
-    return { configured: true, ready: false, message: error.message };
+    return {
+      configured: true,
+      ready: false,
+      provider: 'smtp',
+      message: error.message,
+    };
   }
 };
 
 module.exports = {
+  getEmailProvider,
   isEmailConfigured,
   verifyEmailConfig,
   sendPasswordResetOtp,
