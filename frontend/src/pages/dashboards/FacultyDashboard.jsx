@@ -28,10 +28,11 @@ export default function FacultyDashboard() {
   }, []);
 
   const fetchDashboardData = async () => {
-    // 1. Fetch balance
+    // 1. Fetch balance for active leave year (2027+)
     setBalanceLoading(true);
     try {
-      const bRes = await getMyLeaveBalanceApi();
+      const activeYear = Math.max(new Date().getFullYear(), 2027);
+      const bRes = await getMyLeaveBalanceApi(activeYear);
       if (bRes.success && bRes.balance) {
         setBalance(bRes.balance);
       }

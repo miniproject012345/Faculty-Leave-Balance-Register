@@ -8,6 +8,8 @@ const {
   recordLop,
 } = require('../services/leaveBalance.service');
 
+const getDefaultLeaveYear = () => Math.max(new Date().getFullYear(), 2027);
+
 /**
  * @desc    Get all faculty leave balances (Principal only)
  * @route   GET /api/leave-balances
@@ -16,7 +18,7 @@ const {
 const getAllBalances = async (req, res) => {
   try {
     const { year, department, search, page = 1, limit = 50 } = req.query;
-    const targetYear = year ? parseInt(year, 10) : new Date().getFullYear();
+    const targetYear = year ? parseInt(year, 10) : getDefaultLeaveYear();
 
     // 1. Build user query strictly for role FACULTY
     // HOD and Principal accounts must NEVER appear in leave balance grids
@@ -91,7 +93,7 @@ const getDepartmentBalances = async (req, res) => {
   try {
     const { department: userDept } = req.user;
     const { year, search } = req.query;
-    const targetYear = year ? parseInt(year, 10) : new Date().getFullYear();
+    const targetYear = year ? parseInt(year, 10) : getDefaultLeaveYear();
 
     // STRICT SERVER-SIDE LOCK: HOD can only see FACULTY in their own department
     const userQuery = {
@@ -156,7 +158,7 @@ const getDepartmentBalances = async (req, res) => {
 const getMyBalance = async (req, res) => {
   try {
     const userId = req.user._id;
-    const targetYear = req.query.year ? parseInt(req.query.year, 10) : new Date().getFullYear();
+    const targetYear = req.query.year ? parseInt(req.query.year, 10) : getDefaultLeaveYear();
 
     const [balance, policy] = await Promise.all([
       LeaveBalance.findOne({ user: userId, year: targetYear }).populate(

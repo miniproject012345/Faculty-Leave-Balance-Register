@@ -28,7 +28,8 @@ export default function FacultyProfile() {
     async function loadBalance() {
       setLoading(true);
       try {
-        const res = await getMyLeaveBalanceApi();
+        const activeYear = Math.max(new Date().getFullYear(), 2027);
+        const res = await getMyLeaveBalanceApi(activeYear);
         if (res.success) {
           setBalanceData(res);
         }
@@ -117,7 +118,7 @@ export default function FacultyProfile() {
           <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-6 flex flex-col justify-between">
             <div>
               <h2 className="text-base font-bold text-[#0f2b48] border-b border-gray-100 pb-3 mb-4">
-                Leave Balance ({balance?.year || new Date().getFullYear()})
+                Leave Balance ({balance?.year || Math.max(new Date().getFullYear(), 2027)})
               </h2>
 
               {loading ? (

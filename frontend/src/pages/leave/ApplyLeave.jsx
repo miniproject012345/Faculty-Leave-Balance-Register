@@ -64,8 +64,17 @@ export default function ApplyLeave() {
     }
   }, [searchParams]);
 
+  const activeLeaveYear = Math.max(new Date().getFullYear(), 2027);
+  const selectedLeaveYear =
+    startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate)
+      ? parseInt(startDate.slice(0, 4), 10)
+      : activeLeaveYear;
+
   useEffect(() => {
-    fetchBalance();
+    fetchBalance(selectedLeaveYear);
+  }, [selectedLeaveYear]);
+
+  useEffect(() => {
     fetchAdjustmentFaculty();
   }, []);
 
@@ -90,12 +99,14 @@ export default function ApplyLeave() {
     }
   };
 
-  const fetchBalance = async () => {
+  const fetchBalance = async (year) => {
     setBalanceLoading(true);
     try {
-      const res = await getMyLeaveBalanceApi();
+      const res = await getMyLeaveBalanceApi(year);
       if (res.success && res.balance) {
         setBalance(res.balance);
+      } else {
+        setBalance(null);
       }
     } catch (err) {
       console.error(err);
