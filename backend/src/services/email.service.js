@@ -22,12 +22,15 @@ const createTransporter = () => {
     port: 587,
     secure: false, // Upgraded via STARTTLS with strict TLS certificate verification
     auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASS,
+      user: (process.env.EMAIL_USER || '').trim(),
+      pass: (process.env.EMAIL_PASS || '').replace(/\s+/g, ''),
     },
     tls: {
       rejectUnauthorized: true, // Strict TLS verification enforced
     },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
   });
 };
 
@@ -354,11 +357,12 @@ Faculty Leave Balance Register`,
       response: info.response,
     };
   } catch (error) {
-    console.error(`\n❌ [SMTP Delivery Error] Failed to send credentials email to ${toEmail}:`, error.message);
+    const safeCode = error?.code || 'SMTP_ERROR';
+    console.error(`\n❌ [SMTP Delivery Error] code=${safeCode} recipient=${toEmail} msg=${error?.message || 'Unknown error'}`);
     return {
       success: false,
-      error: 'SMTP_DELIVERY_FAILED',
-      message: `Failed to deliver credentials email: ${error.message}`,
+      error: safeCode === 'EAUTH' ? 'SMTP_AUTH_FAILED' : safeCode === 'ETIMEDOUT' ? 'SMTP_TIMEOUT' : 'SMTP_DELIVERY_FAILED',
+      message: `Failed to deliver credentials email (${safeCode}): ${error.message}`,
     };
   }
 };

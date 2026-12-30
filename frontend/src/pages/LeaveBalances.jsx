@@ -47,6 +47,8 @@ export default function LeaveBalances() {
   const [initResult, setInitResult] = useState(null);
 
   // Resolve pending balance modal
+  const DEFAULT_LEAVE_YEAR = Math.max(new Date().getFullYear(), 2027);
+  const [selectedYear, setSelectedYear] = useState(DEFAULT_LEAVE_YEAR);
   const [resolvingRecord, setResolvingRecord] = useState(null);
   const [resolveEntitlement, setResolveEntitlement] = useState(null);
   const [resolveRemarks, setResolveRemarks] = useState('');
@@ -63,12 +65,12 @@ export default function LeaveBalances() {
         res = await getAllLeaveBalancesApi({
           department: selectedDept,
           search: searchTerm,
-          year: 2026,
+          year: selectedYear,
         });
       } else {
         res = await getDepartmentLeaveBalancesApi({
           search: searchTerm,
-          year: 2026,
+          year: selectedYear,
         });
       }
 
@@ -90,7 +92,7 @@ export default function LeaveBalances() {
     } finally {
       setLoading(false);
     }
-  }, [isPrincipal, selectedDept, searchTerm]);
+  }, [isPrincipal, selectedDept, searchTerm, selectedYear]);
 
   useEffect(() => {
     fetchBalances();
@@ -103,7 +105,7 @@ export default function LeaveBalances() {
     setInitializing(true);
     setInitResult(null);
     try {
-      const res = await annualInitializeBalancesApi(2026);
+      const res = await annualInitializeBalancesApi(selectedYear);
       if (res.success) {
         setInitResult({
           type: 'success',
@@ -178,48 +180,44 @@ export default function LeaveBalances() {
     >
       <div className="space-y-6">
         {/* Metric Cards */}
-        <div className={`grid grid-cols-1 ${isPrincipal ? 'sm:grid-cols-1 max-w-xs' : 'sm:grid-cols-4'} gap-4`}>
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
             <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
               Faculty Records
             </div>
             <div className="text-2xl font-bold text-slate-800 mt-1">{totalCount}</div>
-            <div className="text-[11px] text-slate-400 mt-0.5">Enrolled for Year 2026</div>
+            <div className="text-[11px] text-slate-400 mt-0.5">Enrolled for Year {selectedYear}</div>
           </div>
 
-          {!isPrincipal && (
-            <>
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-                <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                  Total Annual Leave
-                </div>
-                <div className="text-2xl font-bold text-primary mt-1">
-                  {currentEntitlement !== null && currentEntitlement !== undefined
-                    ? `${currentEntitlement} Days`
-                    : balances.length > 0 && balances[0]?.annualEntitlement
-                    ? `${balances[0].annualEntitlement} Days`
-                    : 'Not Configured'}
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Annual Paid Pool</div>
-              </div>
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+            <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+              Total Annual Leave
+            </div>
+            <div className="text-2xl font-bold text-primary mt-1">
+              {currentEntitlement !== null && currentEntitlement !== undefined
+                ? `${currentEntitlement} Days`
+                : balances.length > 0 && balances[0]?.annualEntitlement
+                ? `${balances[0].annualEntitlement} Days`
+                : 'Not Configured'}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">Annual Paid Pool</div>
+          </div>
 
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-                <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                  Total Leave Used
-                </div>
-                <div className="text-2xl font-bold text-emerald-600 mt-1">{totalApprovedUsed} Days</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Authorized by Principal</div>
-              </div>
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+            <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+              Total Leave Used
+            </div>
+            <div className="text-2xl font-bold text-emerald-600 mt-1">{totalApprovedUsed} Days</div>
+            <div className="text-[11px] text-slate-400 mt-0.5">Authorized by Principal</div>
+          </div>
 
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-                <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                  Loss of Pay (LOP)
-                </div>
-                <div className="text-2xl font-bold text-amber-600 mt-1">{totalLopRecorded} Days</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Tracked Separately</div>
-              </div>
-            </>
-          )}
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+            <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+              Loss of Pay (LOP)
+            </div>
+            <div className="text-2xl font-bold text-amber-600 mt-1">{totalLopRecorded} Days</div>
+            <div className="text-[11px] text-slate-400 mt-0.5">Tracked Separately</div>
+          </div>
         </div>
 
         {/* Principal Action: Annual Initialization Trigger */}

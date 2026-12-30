@@ -134,6 +134,12 @@ export const createUserApi = async (userData) => {
   });
 };
 
+export const resendCredentialsApi = async (userId) => {
+  return request(`/users/${userId}/resend-credentials`, {
+    method: 'POST',
+  });
+};
+
 /**
  * Faculty Management & Profile APIs
  */

@@ -32,6 +32,7 @@ export default function LeavePolicyConfig() {
   const [statusMsg, setStatusMsg] = useState(null);
 
   // Annual balance initialization state
+  const ACTIVE_LEAVE_YEAR = Math.max(new Date().getFullYear(), 2027);
   const [initializing, setInitializing] = useState(false);
   const [initMsg, setInitMsg] = useState(null);
 
@@ -39,7 +40,7 @@ export default function LeavePolicyConfig() {
     async function loadPolicy() {
       setLoading(true);
       try {
-        const res = await getLeavePolicyApi(2026);
+        const res = await getLeavePolicyApi(ACTIVE_LEAVE_YEAR);
         if (res.success) {
           if (res.policy) {
             setPolicy(res.policy);
@@ -81,7 +82,7 @@ export default function LeavePolicyConfig() {
     }
 
     const actionText = policy?.configured
-      ? `Confirm update: Set current annual paid entitlement to ${entitlement} days for calendar year ${policy?.year || 2026}? (Existing balances remain unchanged under Option B).`
+      ? `Confirm update: Set current annual paid entitlement to ${entitlement} days for calendar year ${policy?.year || ACTIVE_LEAVE_YEAR}? (Existing balances remain unchanged under Option B).`
       : `Confirm initial setup: Establish annual paid entitlement of ${entitlement} days with cutoff ${policyEstablishedAt}?`;
 
     if (!window.confirm(actionText)) {
@@ -92,7 +93,7 @@ export default function LeavePolicyConfig() {
     setStatusMsg(null);
     try {
       const payload = {
-        year: policy?.year || 2026,
+        year: policy?.year || ACTIVE_LEAVE_YEAR,
         annualEntitlement: parseInt(entitlement, 10),
         policyNotes: notes,
       };
@@ -123,7 +124,7 @@ export default function LeavePolicyConfig() {
     setInitializing(true);
     setInitMsg(null);
     try {
-      const res = await annualInitializeBalancesApi(policy?.year || 2026);
+      const res = await annualInitializeBalancesApi(policy?.year || ACTIVE_LEAVE_YEAR);
       if (res.success) {
         setInitMsg({
           type: 'success',
@@ -227,11 +228,11 @@ export default function LeavePolicyConfig() {
                   Annual Entitlement Configuration
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Principal-controlled baseline and entitlement for calendar year {policy?.year || 2026}.
+                  Principal-controlled baseline and entitlement for calendar year {policy?.year || ACTIVE_LEAVE_YEAR}.
                 </p>
               </div>
               <span className="text-xs font-mono font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-lg">
-                Cycle: Jan 1 – Dec 31 ({policy?.year || 2026})
+                Cycle: Jan 1 – Dec 31 ({policy?.year || ACTIVE_LEAVE_YEAR})
               </span>
             </div>
 

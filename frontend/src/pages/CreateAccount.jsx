@@ -18,7 +18,7 @@ import {
 import AuthLayout from '../layouts/AuthLayout';
 import { DEPARTMENTS, DESIGNATIONS, ROLES } from '../data/demoAccounts';
 import { validateEmail } from '../utils/validation';
-import { createUserApi } from '../services/api';
+import { createUserApi, resendCredentialsApi } from '../services/api';
 
 export default function CreateAccount() {
   const navigate = useNavigate();
@@ -38,6 +38,7 @@ export default function CreateAccount() {
   const [serverError, setServerError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdModal, setCreatedModal] = useState(null);
+  const [resendingEmail, setResendingEmail] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -106,6 +107,7 @@ export default function CreateAccount() {
 
       if (res.success && res.user) {
         setCreatedModal({
+          id: res.user.id,
           fullName: res.user.name,
           employeeId: res.user.employeeId,
           email: res.user.email,
@@ -116,6 +118,7 @@ export default function CreateAccount() {
           role: res.user.role,
           emailSent: Boolean(res.emailSent),
           emailError: res.emailError || '',
+          statusMessage: res.message || '',
         });
       } else {
         setServerError(res.message || 'Failed to create faculty account.');
@@ -124,6 +127,38 @@ export default function CreateAccount() {
       setServerError('A network error occurred while communicating with the server.');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleResendCredentials = async () => {
+    if (!createdModal?.id) return;
+    setResendingEmail(true);
+    try {
+      const res = await resendCredentialsApi(createdModal.id);
+      if (res.success && res.emailSent) {
+        setCreatedModal((prev) => ({
+          ...prev,
+          emailSent: true,
+          emailError: '',
+          statusMessage: res.message || `Login credentials have been resent to ${prev.email}.`,
+        }));
+      } else {
+        setCreatedModal((prev) => ({
+          ...prev,
+          emailSent: false,
+          emailError: res.emailError || res.message || 'Unable to deliver credentials email.',
+          statusMessage: 'Faculty registered successfully, but credential email could not be sent. Please retry sending credentials.',
+        }));
+      }
+    } catch {
+      setCreatedModal((prev) => ({
+        ...prev,
+        emailSent: false,
+        emailError: 'A network error occurred while resending credentials.',
+        statusMessage: 'Faculty registered successfully, but credential email could not be sent. Please retry sending credentials.',
+      }));
+    } finally {
+      setResendingEmail(false);
     }
   };
 
@@ -521,12 +556,24 @@ export default function CreateAccount() {
                 </p>
               </div>
             ) : (
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 mb-4 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <p>
-                  The account for <strong>{createdModal.fullName}</strong> was created in the database, but the credentials email could not be sent to <strong>{createdModal.email}</strong>.
-                  {createdModal.emailError ? ` Reason: ${createdModal.emailError}` : ''}
-                </p>
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 mb-4 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <p>
+                    {createdModal.statusMessage || 'Faculty registered successfully, but credential email could not be sent. Please retry sending credentials.'}
+                    {createdModal.emailError ? ` (${createdModal.emailError})` : ''}
+                  </p>
+                </div>
+                {createdModal.id && (
+                  <button
+                    type="button"
+                    onClick={handleResendCredentials}
+                    disabled={resendingEmail}
+                    className="w-full py-2 px-3 rounded-lg bg-[#0d9488] hover:bg-[#0f766e] text-white text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+                  >
+                    {resendingEmail ? 'Resending Credentials...' : 'Retry Sending Credentials'}
+                  </button>
+                )}
               </div>
             )}
 

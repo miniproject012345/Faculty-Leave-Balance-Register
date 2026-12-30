@@ -152,11 +152,15 @@ const createUser = async (req, res) => {
     await user.save();
 
     // Automatically initialize ACTIVE leave balance for FACULTY role using active policy
+    // Covers both current year and upcoming leave year (e.g. 2027) if policy exists
     if (selectedRole === 'FACULTY') {
       const currentYear = new Date().getFullYear();
-      const activePolicy = await LeavePolicy.findOne({ year: currentYear });
+      const targetYears = [...new Set([currentYear, 2027])];
 
-      if (activePolicy) {
+      for (const year of targetYears) {
+        const activePolicy = await LeavePolicy.findOne({ year });
+        if (!activePolicy) continue;
+
         const entitlement =
           activePolicy.currentAnnualEntitlement ?? activePolicy.baseAnnualEntitlement;
 
@@ -164,18 +168,18 @@ const createUser = async (req, res) => {
           category: 'COMMON_PAID_POOL',
           days: entitlement,
           action: 'INITIAL_ENTITLEMENT',
-          referenceId: `INIT-${currentYear}-${user.employeeId}`,
+          referenceId: `INIT-${year}-${user.employeeId}`,
           approvedBy: req.user?._id || null,
-          remarks: `Initial common annual paid entitlement for calendar year ${currentYear}`,
+          remarks: `Initial common annual paid entitlement for calendar year ${year}`,
           recordedAt: new Date(),
         };
 
         await LeaveBalance.findOneAndUpdate(
-          { user: user._id, year: currentYear },
+          { user: user._id, year },
           {
             $setOnInsert: {
               user: user._id,
-              year: currentYear,
+              year,
               annualEntitlement: entitlement,
               approvedLeaveUsed: 0,
               remainingBalance: entitlement,
@@ -190,12 +194,18 @@ const createUser = async (req, res) => {
     }
 
     // Automatically email temporary password to the registered email address
-    // NEVER log or expose temporaryPassword in API response
-    const emailResult = await sendFacultyCredentialsEmail({
-      toEmail: user.email,
-      facultyName: user.name,
-      temporaryPassword,
-    });
+    // NEVER fail registration or expose temporaryPassword if SMTP fails or times out
+    let emailResult = { success: false, message: 'Unable to deliver credentials email.' };
+    try {
+      emailResult = await sendFacultyCredentialsEmail({
+        toEmail: user.email,
+        facultyName: user.name,
+        temporaryPassword,
+      });
+    } catch (emailErr) {
+      console.error(`[CreateUser Email Error] code=${emailErr?.code || 'SMTP_ERROR'} recipient=${user.email} msg=${emailErr?.message || 'Unknown error'}`);
+      emailResult = { success: false, message: emailErr?.message || 'Unable to deliver credentials email.' };
+    }
 
     const emailSent = Boolean(emailResult && emailResult.success);
 
@@ -204,8 +214,8 @@ const createUser = async (req, res) => {
       emailSent,
       ...(emailSent ? {} : { emailError: emailResult?.message || 'Unable to deliver credentials email.' }),
       message: emailSent
-        ? `Account for ${user.name} created successfully. Login credentials have been emailed to ${user.email}.`
-        : `Account for ${user.name} was created, but the credentials email could not be sent to ${user.email}.`,
+        ? 'Faculty registered successfully. Credentials have been sent to the registered email address.'
+        : 'Faculty registered successfully, but credential email could not be sent. Please retry sending credentials.',
       user: {
         id: user._id,
         name: user.name,
@@ -425,10 +435,61 @@ const toggleUserStatus = async (req, res) => {
   }
 };
 
+/**
+ * @desc    Resend login credentials with a fresh temporary password (Principal only)
+ *          Does NOT create a duplicate user account or leave balance.
+ * @route   POST /api/users/:id/resend-credentials
+ * @access  Private (Principal only)
+ */
+const resendUserCredentials = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Faculty account not found.' });
+    }
+
+    const temporaryPassword = generateSecureTemporaryPassword(10);
+    const salt = await bcrypt.genSalt(12);
+    user.passwordHash = await bcrypt.hash(temporaryPassword, salt);
+    await user.save();
+
+    let emailResult = { success: false, message: 'Unable to deliver credentials email.' };
+    try {
+      emailResult = await sendFacultyCredentialsEmail({
+        toEmail: user.email,
+        facultyName: user.name,
+        temporaryPassword,
+      });
+    } catch (emailErr) {
+      console.error(`[ResendCredentials Email Error] code=${emailErr?.code || 'SMTP_ERROR'} recipient=${user.email} msg=${emailErr?.message || 'Unknown error'}`);
+      emailResult = { success: false, message: emailErr?.message || 'Unable to deliver credentials email.' };
+    }
+
+    const emailSent = Boolean(emailResult && emailResult.success);
+
+    return res.status(200).json({
+      success: true,
+      emailSent,
+      ...(emailSent ? {} : { emailError: emailResult?.message || 'Unable to deliver credentials email.' }),
+      message: emailSent
+        ? `Login credentials have been resent to ${user.email}.`
+        : 'Could not send credential email. Please try again later.',
+    });
+  } catch (error) {
+    console.error('Error resending user credentials:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to resend login credentials.',
+    });
+  }
+};
+
 module.exports = {
   createUser,
   getUsers,
   getUserById,
   updateUser,
   toggleUserStatus,
+  resendUserCredentials,
 };

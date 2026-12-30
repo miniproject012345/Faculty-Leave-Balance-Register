@@ -21,25 +21,21 @@ const formatEmailDate = (dateInput) => {
 };
 
 /**
- * Fetch active registered users eligible for work adjustments,
- * excluding the currently logged-in applicant.
- * For HODs, strictly restricts to active FACULTY in the HOD's own department.
+ * Fetch active registered FACULTY and HOD users eligible for work adjustments
+ * strictly within the authenticated applicant's own department (excluding self).
  */
 const getAdjustmentFaculty = async (currentUser) => {
   const currentUserId = currentUser?._id || currentUser;
-  const query = {
+  const userDept = (currentUser?.department || '').trim();
+  if (!userDept) {
+    throw createError('Authenticated user department is missing. Cannot load substitute teachers.', 400);
+  }
+  return User.find({
     _id: { $ne: currentUserId },
     isActive: true,
-  };
-
-  if (currentUser && typeof currentUser === 'object' && currentUser.role === 'HOD') {
-    query.role = 'FACULTY';
-    query.department = (currentUser.department || '').trim();
-  } else {
-    query.role = { $in: ADJUSTMENT_ELIGIBLE_ROLES };
-  }
-
-  return User.find(query)
+    department: userDept,
+    role: { $in: ADJUSTMENT_ELIGIBLE_ROLES },
+  })
     .select('_id name employeeId department designation role')
     .sort({ department: 1, name: 1 });
 };
@@ -355,13 +351,13 @@ const createApplication = async ({
             400
           );
         }
-        if (applicant.role === 'HOD') {
-          if (targetUser.role !== 'FACULTY' || (targetUser.department || '').trim() !== (applicant.department || '').trim()) {
-            throw createError(
-              `Work adjustment entry ${i + 1}: HOD can only assign work adjustments to active FACULTY in their own department (${applicant.department}).`,
-              403
-            );
-          }
+        const applicantDept = (applicant.department || '').trim();
+        const targetDept = (targetUser.department || '').trim();
+        if (!applicantDept || targetDept !== applicantDept) {
+          throw createError(
+            `Work adjustment entry ${i + 1}: Substitute teacher (${targetUser.name}) must belong to your department (${applicantDept}).`,
+            403
+          );
         }
         userCache.set(targetId, targetUser);
       }
@@ -484,7 +480,7 @@ const hodReviewApplication = async (applicationId, { decision, remarks, hodUser 
   }
 
   // Enforce departmental scoping using both the application record and the applicant's live DB department
-  const hodDept = (hodUser.department || '').trim();
+  const hodDept = (hodUser?.department || '').trim();
   const appDept = (application.department || '').trim();
   const applicantUser = await User.findById(application.applicant).select('department role');
   const applicantDept = applicantUser ? (applicantUser.department || '').trim() : appDept;
@@ -865,8 +861,15 @@ const getApplicationById = async (id, user) => {
       throw createError('Unauthorized to view this leave application', 403);
     }
   } else if (user.role === 'HOD') {
-    if (application.applicant.toString() !== user._id.toString() && application.department !== user.department) {
-      throw createError(`HOD can only view applications from their department (${user.department})`, 403);
+    const hodDept = (user.department || '').trim();
+    const appDept = (application.department || '').trim();
+    const applicantUser = await User.findById(application.applicant).select('department');
+    const applicantDept = applicantUser ? (applicantUser.department || '').trim() : appDept;
+    if (
+      application.applicant.toString() !== user._id.toString() &&
+      (!hodDept || appDept !== hodDept || applicantDept !== hodDept)
+    ) {
+      throw createError(`HOD can only view applications from their department (${hodDept})`, 403);
     }
   }
   // PRINCIPAL can view all

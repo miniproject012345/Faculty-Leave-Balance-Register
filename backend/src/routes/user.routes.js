@@ -4,7 +4,8 @@ const {
   getUsers, 
   getUserById, 
   updateUser, 
-  toggleUserStatus 
+  toggleUserStatus,
+  resendUserCredentials,
 } = require('../controllers/user.controller');
 const { protect, authorize } = require('../middleware/auth');
 
@@ -24,5 +25,8 @@ router.put('/:id', protect, authorize('PRINCIPAL'), updateUser);
 
 // Principal-only status toggle (activate/deactivate)
 router.patch('/:id/status', protect, authorize('PRINCIPAL'), toggleUserStatus);
+
+// Principal-only resend credentials (never creates a duplicate user or leave balance)
+router.post('/:id/resend-credentials', protect, authorize('PRINCIPAL'), resendUserCredentials);
 
 module.exports = router;
